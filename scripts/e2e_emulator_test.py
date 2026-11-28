@@ -268,7 +268,12 @@ def assert_mic_fgs_running(context_label: str) -> str:
         raise AssertionError(f"SaidItService not found in dumpsys ({context_label})")
     if "isForeground=true" not in dump:
         raise AssertionError(f"SaidItService is not foreground ({context_label})")
-    if "foregroundServiceType=0x00000080" not in dump and "foregroundServiceType=0x80" not in dump and "microphone" not in dump.lower():
+    type_match = re.search(r"(?:foregroundServiceType|types)=(?:0x)?([0-9a-fA-F]+)", dump)
+    has_mic_type = (
+        (type_match is not None and (int(type_match.group(1), 16) & 0x80) != 0)
+        or "microphone" in dump.lower()
+    )
+    if not has_mic_type:
         raise AssertionError(f"SaidItService foregroundServiceType is not microphone ({context_label})")
     return dump
 
