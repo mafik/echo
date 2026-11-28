@@ -513,15 +513,31 @@ def main() -> None:
             adb_shell("input keyevent KEYCODE_BACK")
         wait_for_node(resource_id=f"{PKG}:id/listen_button", timeout=20)
 
-        # 5. Switch tone to 880 Hz and genuinely reboot the emulator
+        # 5. Switch tone to 880 Hz and genuinely reboot the emulator (graceful Android reboot so AppOps flushes to disk)
         global _u2_device
         _u2_device = None
+        pre_reboot_ops = adb_shell(f"appops get {PKG} SYSTEM_ALERT_WINDOW", check=False).strip()
+        old_boot_id = adb_shell("cat /proc/sys/kernel/random/boot_id", check=False).strip()
+        log(f"Pre-reboot SYSTEM_ALERT_WINDOW appop: {pre_reboot_ops!r}, boot_id={old_boot_id!r}")
+
         injector.set_frequency(880.0)
-        log("Rebooting emulator via `adb reboot`...")
-        adb("reboot")
-        time.sleep(5)
+        log("Rebooting emulator gracefully via `adb shell svc power reboot`...")
+        adb_shell("svc power reboot", check=False)
+        # Wait for the emulator to actually shut down and come back with a new kernel boot_id
+        reboot_deadline = time.time() + 300
+        while time.time() < reboot_deadline:
+            time.sleep(3)
+            cur_boot_id = adb_shell("cat /proc/sys/kernel/random/boot_id", check=False).strip()
+            if cur_boot_id and cur_boot_id != old_boot_id:
+                log(f"Detected fresh kernel boot_id={cur_boot_id!r} (was {old_boot_id!r})")
+                break
+        else:
+            raise TimeoutError("Emulator did not reboot to a new kernel boot_id within timeout")
+
         wait_for_boot(timeout_sec=300)
         unlock_screen()
+        post_reboot_ops = adb_shell(f"appops get {PKG} SYSTEM_ALERT_WINDOW", check=False).strip()
+        log(f"Post-reboot SYSTEM_ALERT_WINDOW appop: {post_reboot_ops!r}")
 
         # Do NOT open Echo manually — wait for BOOT_COMPLETED -> BootStartActivity -> SaidItService
         log("Waiting for automatic boot start of SaidItService...")

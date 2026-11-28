@@ -25,20 +25,24 @@ public class BroadcastReceiver extends android.content.BroadcastReceiver {
         }
 
         SharedPreferences preferences = context.getSharedPreferences(SaidIt.PACKAGE_NAME, Context.MODE_PRIVATE);
-        if (!preferences.getBoolean(SaidIt.AUTO_START_ON_BOOT_KEY, false)) {
-            return;
-        }
-        if (!preferences.getBoolean(SaidIt.AUDIO_MEMORY_ENABLED_KEY, true)) {
-            return;
-        }
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        boolean autoStart = preferences.getBoolean(SaidIt.AUTO_START_ON_BOOT_KEY, false);
+        boolean memoryEnabled = preferences.getBoolean(SaidIt.AUDIO_MEMORY_ENABLED_KEY, true);
+        boolean hasRecordAudio = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        boolean canDrawOverlays = Settings.canDrawOverlays(context);
+        Log.i(TAG, "BOOT_COMPLETED received: autoStart=" + autoStart
+                + ", memoryEnabled=" + memoryEnabled
+                + ", hasRecordAudio=" + hasRecordAudio
+                + ", canDrawOverlays=" + canDrawOverlays);
+
+        if (!autoStart || !memoryEnabled || !hasRecordAudio) {
             return;
         }
 
-        if (Settings.canDrawOverlays(context)) {
+        if (canDrawOverlays) {
             Intent trampoline = new Intent(context, BootStartActivity.class);
             trampoline.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
             try {
+                Log.i(TAG, "Launching BootStartActivity on boot");
                 context.startActivity(trampoline);
                 return;
             } catch (RuntimeException e) {
@@ -46,6 +50,7 @@ public class BroadcastReceiver extends android.content.BroadcastReceiver {
             }
         }
 
+        Log.i(TAG, "Overlay permission unavailable on boot, posting resume notification");
         showBootResumeNotification(context);
     }
 
