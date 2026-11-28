@@ -128,6 +128,13 @@
     <string name="sample_time">22 minutes and 30 seconds.</string>
     <string name="recording_name">Enter the name of the recording</string> <!-- must end sentence -->
     <string name="save_recording">Save Recording</string> <!-- must end sentence -->
+    <string name="rename_recording">Rename recording</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="enter_file_name">Please enter a file name</string>
+    <string name="invalid_file_name">Invalid file name</string>
+    <string name="file_already_exists">A file with this name already exists</string>
+    <string name="rename_failed">Couldn\'t rename file</string>
     <string name="permission_required">Permission required</string>
     <string name="permission_required_message">Echo app requires permission to record and save audio. Please enable it in the settings.</string>
     <!--

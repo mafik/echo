@@ -236,7 +236,56 @@ public class SaidItService extends Service {
 
     }
 
-    public void dumpRecording(final float memorySeconds, final WavFileReceiver wavFileReceiver, String newFileName) {
+    private File getStorageDir() {
+        File storageDir;
+        if (isExternalStorageWritable()) {
+            // Use public storage directory for Android 11+ (min SDK 30)
+            storageDir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "Echo");
+        } else {
+            storageDir = new File(getFilesDir(), "Echo");
+        }
+        if (!storageDir.exists()) {
+            storageDir.mkdirs();
+        }
+        return storageDir;
+    }
+
+    private String buildAutoBaseName(int useBytes) {
+        long millis = System.currentTimeMillis() - 1000L * useBytes / FILL_RATE;
+        final int flags = DateUtils.FORMAT_SHOW_TIME | DateUtils.FORMAT_SHOW_WEEKDAY | DateUtils.FORMAT_SHOW_DATE;
+        final String dateTime = DateUtils.formatDateTime(SaidItService.this, millis, flags);
+        return "Echo - " + dateTime;
+    }
+
+    private File createUniqueOutputFile(File storageDir, String baseName) throws IOException {
+        File candidate = buildUniqueFile(storageDir, baseName);
+        try {
+            if (candidate.createNewFile()) {
+                return candidate;
+            }
+            return candidate;
+        } catch (IOException e) {
+            String sanitized = baseName.replace(':', '.');
+            if (!sanitized.equals(baseName)) {
+                candidate = buildUniqueFile(storageDir, sanitized);
+                candidate.createNewFile();
+                return candidate;
+            }
+            throw e;
+        }
+    }
+
+    private File buildUniqueFile(File storageDir, String baseName) {
+        File file = new File(storageDir, baseName + ".wav");
+        int suffix = 2;
+        while (file.exists()) {
+            file = new File(storageDir, baseName + " (" + suffix + ").wav");
+            suffix++;
+        }
+        return file;
+    }
+
+    public void dumpRecording(final float memorySeconds, final WavFileReceiver wavFileReceiver, final String newFileName) {
         if(state != STATE_LISTENING) throw new IllegalStateException("Not listening!");
 
         audioHandler.post(new Runnable() {
@@ -247,43 +296,25 @@ public class SaidItService extends Service {
                 int bytesAvailable = audioMemory.countFilled();
 
                 int skipBytes = Math.max(0, bytesAvailable - prependBytes);
-
                 int useBytes = bytesAvailable - skipBytes;
-                long millis  = System.currentTimeMillis() - 1000 * useBytes / FILL_RATE;
-                final int flags = DateUtils.FORMAT_SHOW_TIME | DateUtils.FORMAT_SHOW_WEEKDAY | DateUtils.FORMAT_SHOW_DATE;
-                final String dateTime = DateUtils.formatDateTime(SaidItService.this, millis, flags);
-                String filename = "Echo - " + dateTime + ".wav";
-                if(!newFileName.equals("")){
-                    filename = newFileName + ".wav";
+
+                String baseName = (newFileName != null && !newFileName.isEmpty())
+                        ? newFileName
+                        : buildAutoBaseName(useBytes);
+
+                File storageDir = getStorageDir();
+                File file;
+                try {
+                    file = createUniqueOutputFile(storageDir, baseName);
+                } catch (IOException e) {
+                    Log.e(TAG, "Can't create file in " + storageDir.getAbsolutePath(), e);
+                    showToast(getString(R.string.cant_create_file) + new File(storageDir, baseName + ".wav").getAbsolutePath());
+                    return;
                 }
 
-                File storageDir;
-                if(isExternalStorageWritable()){
-                    // Use public storage directory for Android 11+ (min SDK 30)
-                    storageDir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "Echo");
-                }else{
-                    storageDir = new File(getFilesDir(), "Echo");
-                }
-
-                if(!storageDir.exists()){
-                    storageDir.mkdir();
-                }
-                File file = new File(storageDir, filename);
-
-                // Create the file if it doesn't exist
-                if (!file.exists()) {
-                    try {
-                        if (!file.createNewFile()) {
-                            // Handle file creation failure
-                            throw new IOException("Failed to create file");
-                        }
-                    } catch (IOException e) {
-                        e.printStackTrace();
-                        // Handle IOException
-                        showToast(getString(R.string.cant_create_file) + file.getAbsolutePath());
-                    }
-                }
                 final WavAudioFormat format = new WavAudioFormat.Builder().sampleRate(SAMPLE_RATE).build();
+                float writtenRuntime = 0f;
+                boolean wroteFile = false;
                 try (WavFileWriter writer = new WavFileWriter(format, file)) {
                     try {
                         audioMemory.read(skipBytes, new AudioMemory.Consumer() {
@@ -298,13 +329,16 @@ public class SaidItService extends Service {
                         showToast(getString(R.string.error_during_writing_history_into) + file.getAbsolutePath());
                         Log.e(TAG, "Error during writing history into " + file.getAbsolutePath(), e);
                     }
-                    if (wavFileReceiver != null) {
-                        wavFileReceiver.fileReady(file, writer.getTotalSampleBytesWritten() * getBytesToSeconds());
-                    }
+                    writtenRuntime = writer.getTotalSampleBytesWritten() * getBytesToSeconds();
+                    wroteFile = true;
                 } catch (IOException e) {
                     // Handle error during file creation or closing writer
                     showToast(getString(R.string.cant_create_file) + file.getAbsolutePath());
                     Log.e(TAG, "Can't create file " + file.getAbsolutePath(), e);
+                }
+
+                if (wroteFile && wavFileReceiver != null) {
+                    wavFileReceiver.fileReady(file, writtenRuntime);
                 }
             }
         });
@@ -314,8 +348,13 @@ public class SaidItService extends Service {
         String state = Environment.getExternalStorageState();
         return Environment.MEDIA_MOUNTED.equals(state);
     }
-    private void showToast(String message) {
-        Toast.makeText(SaidItService.this, message, Toast.LENGTH_LONG).show();
+    private void showToast(final String message) {
+        new Handler(Looper.getMainLooper()).post(new Runnable() {
+            @Override
+            public void run() {
+                Toast.makeText(SaidItService.this, message, Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     public void startRecording(final float prependedMemorySeconds) {
@@ -338,43 +377,31 @@ public class SaidItService extends Service {
                 int bytesAvailable = audioMemory.countFilled();
 
                 int skipBytes = Math.max(0, bytesAvailable - prependBytes);
-
                 int useBytes = bytesAvailable - skipBytes;
-                long millis  = System.currentTimeMillis() - 1000 * useBytes / FILL_RATE;
-                final int flags = DateUtils.FORMAT_SHOW_TIME | DateUtils.FORMAT_SHOW_WEEKDAY | DateUtils.FORMAT_SHOW_DATE;
-                final String dateTime = DateUtils.formatDateTime(SaidItService.this, millis, flags);
-                String filename = "Echo - " + dateTime + ".wav";
 
-                File storageDir;
-                if(isExternalStorageWritable()){
-                    // Use public storage directory for Android 11+ (min SDK 30)
-                    storageDir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "Echo");
-                }else{
-                    storageDir = new File(getFilesDir(), "Echo");
-                }
-                final String storagePath = storageDir.getAbsolutePath();
-
-                String path = storagePath + "/" + filename;
-
-                wavFile = new File(path);
+                String baseName = buildAutoBaseName(useBytes);
+                File storageDir = getStorageDir();
                 try {
-                    wavFile.createNewFile();
+                    wavFile = createUniqueOutputFile(storageDir, baseName);
                 } catch (IOException e) {
-                    filename = filename.replace(':', '.');
-                    path = storagePath + "/" + filename;
-                    wavFile = new File(path);
+                    final String errorMessage = getString(R.string.cant_create_file) + new File(storageDir, baseName + ".wav").getAbsolutePath();
+                    showToast(errorMessage);
+                    Log.e(TAG, errorMessage, e);
+                    state = STATE_LISTENING;
+                    return;
                 }
+
+                final String finalPath = wavFile.getAbsolutePath();
                 WavAudioFormat format = new WavAudioFormat.Builder().sampleRate(SAMPLE_RATE).build();
                 try {
                     wavFileWriter = new WavFileWriter(format, wavFile);
                 } catch (IOException e) {
-                    final String errorMessage = getString(R.string.cant_create_file) + path;
-                    Toast.makeText(SaidItService.this, errorMessage, Toast.LENGTH_LONG).show();
+                    final String errorMessage = getString(R.string.cant_create_file) + finalPath;
+                    showToast(errorMessage);
                     Log.e(TAG, errorMessage, e);
+                    state = STATE_LISTENING;
                     return;
                 }
-
-                final String finalPath = path;
 
                 if(skipBytes < bytesAvailable) {
                     try {
@@ -387,7 +414,7 @@ public class SaidItService extends Service {
                         });
                     } catch (IOException e) {
                         final String errorMessage = getString(R.string.error_during_writing_history_into) + finalPath;
-                        Toast.makeText(SaidItService.this, errorMessage, Toast.LENGTH_LONG).show();
+                        showToast(errorMessage);
                         Log.e(TAG, errorMessage, e);
                         stopRecording(new SaidItFragment.NotifyFileReceiver(SaidItService.this), "");
                     }

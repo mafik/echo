@@ -2,15 +2,11 @@ package eu.mrogalski.saidit;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.app.Dialog;
 import android.app.Fragment;
 import android.app.Notification;
 import android.app.PendingIntent;
-import android.app.ProgressDialog;
 import android.content.ComponentName;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
@@ -30,12 +26,10 @@ import android.view.animation.Animation;
 import android.view.animation.AnimationUtils;
 import android.util.Log;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationCompat;
@@ -412,37 +406,19 @@ public class SaidItFragment extends Fragment {
             echo.getState(new SaidItService.StateCallback() {
                 @Override
                 public void state(final boolean listeningEnabled, final boolean recording, float memorized, float totalMemory, float recorded) {
-                    getActivity().runOnUiThread(new Runnable() {
+                    final Activity activity = getActivity();
+                    if (activity == null) return;
+                    activity.runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
                             if (recording) {
-                                echo.stopRecording(new PromptFileReceiver(getActivity()),"");
+                                echo.stopRecording(new PromptFileReceiver(activity), "");
                             } else {
-                                ProgressDialog pd = new ProgressDialog(getActivity());
-                                pd.setMessage("Recording...");
-                                pd.show();
                                 final float seconds = getPrependedSeconds(button);
                                 if (keepRecording) {
                                     echo.startRecording(seconds);
                                 } else {
-                                    //create alert dialog with exittext to name the file
-                                    View dialogView = View.inflate(getActivity(), R.layout.dialog_save_recording, null);
-                                    EditText fileName = dialogView.findViewById(R.id.recording_name);
-                                    new AlertDialog.Builder(getActivity())
-                                        .setView(dialogView)
-                                        .setPositiveButton("Save", new DialogInterface.OnClickListener() {
-                                            @Override
-                                            public void onClick(DialogInterface dialog, int which) {
-                                                if(fileName.getText().toString().length() > 0){
-                                                    echo.dumpRecording(seconds, new PromptFileReceiver(getActivity()),fileName.getText().toString());
-                                                } else {
-                                                    Toast.makeText(getActivity(), "Please enter a file name", Toast.LENGTH_SHORT).show();
-                                                }
-                                            }
-                                        })
-                                        .setNegativeButton("Cancel", null)
-                                        .show();
-                                    pd.dismiss();
+                                    echo.dumpRecording(seconds, new PromptFileReceiver(activity), "");
                                 }
                             }
                         }
@@ -524,11 +500,18 @@ public class SaidItFragment extends Fragment {
         }
 
         @Override
-        public void fileReady(final File file, float runtime) {
-            new RecordingDoneDialog()
-                    .setFile(file)
-                    .setRuntime(runtime)
-                    .show(activity.getFragmentManager(), "Recording Done");
+        public void fileReady(final File file, final float runtime) {
+            activity.runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (!activity.isFinishing() && !activity.isDestroyed()) {
+                        new RecordingDoneDialog()
+                                .setFile(file)
+                                .setRuntime(runtime)
+                                .show(activity.getFragmentManager(), "Recording Done");
+                    }
+                }
+            });
         }
     }
 }

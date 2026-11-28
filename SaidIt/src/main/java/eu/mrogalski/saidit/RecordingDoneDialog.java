@@ -1,7 +1,9 @@
 package eu.mrogalski.saidit;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.Resources;
 import android.net.Uri;
@@ -11,6 +13,7 @@ import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -18,6 +21,7 @@ import androidx.core.content.FileProvider;
 
 import java.io.File;
 import java.net.URLConnection;
+import java.util.Locale;
 
 import eu.mrogalski.StringFormat;
 import eu.mrogalski.android.TimeFormat;
@@ -62,10 +66,18 @@ public class RecordingDoneDialog extends ThemedDialog {
         final Resources resources = activity.getResources();
         TimeFormat.naturalLanguage(resources, runtime, timeFormatResult);
 
-        ((TextView) root.findViewById(R.id.recording_done_filename)).setText(file.getName());
+        final TextView filenameView = (TextView) root.findViewById(R.id.recording_done_filename);
+        filenameView.setText(file.getName());
         ((TextView) root.findViewById(R.id.recording_done_dirname)).setText(file.getParent());
         ((TextView) root.findViewById(R.id.recording_done_runtime)).setText(timeFormatResult.text);
         ((TextView) root.findViewById(R.id.recording_done_size)).setText(StringFormat.shortFileSize(file.length()));
+
+        root.findViewById(R.id.recording_done_rename).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showRenameDialog(activity, filenameView);
+            }
+        });
 
         root.findViewById(R.id.recording_done_open_dir).setOnClickListener(new View.OnClickListener() {
             @Override
@@ -102,6 +114,63 @@ public class RecordingDoneDialog extends ThemedDialog {
         });
 
         return root;
+    }
+
+    private void showRenameDialog(final Activity activity, final TextView filenameView) {
+        View dialogView = View.inflate(activity, R.layout.dialog_save_recording, null);
+        final EditText fileNameInput = dialogView.findViewById(R.id.recording_name);
+
+        String currentName = file.getName();
+        String baseName = currentName.toLowerCase(Locale.US).endsWith(".wav")
+                ? currentName.substring(0, currentName.length() - 4)
+                : currentName;
+        fileNameInput.setText(baseName);
+        fileNameInput.setSelection(0, baseName.length());
+
+        new AlertDialog.Builder(activity)
+                .setView(dialogView)
+                .setPositiveButton(R.string.save, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        renameRecording(activity, filenameView, fileNameInput.getText().toString());
+                    }
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void renameRecording(Activity activity, TextView filenameView, String rawInput) {
+        String trimmed = rawInput.trim();
+        if (trimmed.isEmpty()) {
+            Toast.makeText(activity, R.string.enter_file_name, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (trimmed.toLowerCase(Locale.US).endsWith(".wav")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 4).trim();
+        }
+        if (trimmed.isEmpty() || trimmed.contains("/") || trimmed.contains("\\") || trimmed.contains("\0")
+                || trimmed.equals(".") || trimmed.equals("..")) {
+            Toast.makeText(activity, R.string.invalid_file_name, Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        String targetName = trimmed + ".wav";
+        if (targetName.equals(file.getName())) {
+            return;
+        }
+
+        File targetFile = new File(file.getParentFile(), targetName);
+        if (targetFile.exists()) {
+            Toast.makeText(activity, R.string.file_already_exists, Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        if (file.renameTo(targetFile)) {
+            file = targetFile;
+            filenameView.setText(file.getName());
+        } else {
+            Toast.makeText(activity, R.string.rename_failed, Toast.LENGTH_SHORT).show();
+        }
     }
 
     public RecordingDoneDialog setFile(File file) {
