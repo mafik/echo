@@ -5,6 +5,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.SharedPreferences;
 import android.content.res.AssetManager;
 import android.content.res.Resources;
 import android.graphics.Rect;
@@ -13,9 +14,11 @@ import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
+import android.provider.Settings;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
@@ -32,6 +35,7 @@ public class SettingsActivity extends Activity {
     static final String TAG = SettingsActivity.class.getSimpleName();
     private final MemoryOnClickListener memoryClickListener = new MemoryOnClickListener();
     private final QualityOnClickListener qualityClickListener = new QualityOnClickListener();
+    private final AutostartOnClickListener autostartClickListener = new AutostartOnClickListener();
 
 
     final WorkingDialog dialog = new WorkingDialog();
@@ -41,6 +45,12 @@ public class SettingsActivity extends Activity {
         super.onStart();
         Intent intent = new Intent(this, SaidItService.class);
         bindService(intent, connection, Context.BIND_AUTO_CREATE);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        syncAutostartUI();
     }
 
     @Override
@@ -102,6 +112,23 @@ public class SettingsActivity extends Activity {
         findViewById(button1).setBackgroundResource(1 == i ? R.drawable.green_button : R.drawable.gray_button);
         findViewById(button2).setBackgroundResource(2 == i ? R.drawable.green_button : R.drawable.gray_button);
         findViewById(button3).setBackgroundResource(3 == i ? R.drawable.green_button : R.drawable.gray_button);
+    }
+
+    private void syncAutostartUI() {
+        final SharedPreferences preferences = getSharedPreferences(SaidIt.PACKAGE_NAME, MODE_PRIVATE);
+        final boolean enabled = preferences.getBoolean(SaidIt.AUTO_START_ON_BOOT_KEY, false);
+
+        findViewById(R.id.autostart_off).setBackgroundResource(enabled ? R.drawable.gray_button : R.drawable.green_button);
+        findViewById(R.id.autostart_on).setBackgroundResource(enabled ? R.drawable.green_button : R.drawable.gray_button);
+
+        final TextView description = (TextView) findViewById(R.id.autostart_description);
+        if (!enabled) {
+            description.setText(R.string.autostart_description_off);
+        } else if (Settings.canDrawOverlays(this)) {
+            description.setText(R.string.autostart_description_on);
+        } else {
+            description.setText(R.string.autostart_description_needs_overlay);
+        }
     }
 
     @Override
@@ -166,11 +193,15 @@ public class SettingsActivity extends Activity {
         initSampleRateButton(root, R.id.quality_16kHz, 16000, 22050);
         initSampleRateButton(root, R.id.quality_48kHz, 48000, 44100);
 
+        root.findViewById(R.id.autostart_off).setOnClickListener(autostartClickListener);
+        root.findViewById(R.id.autostart_on).setOnClickListener(autostartClickListener);
+
         //debugPrintCodecs();
 
         dialog.setDescriptionStringId(R.string.work_preparing_memory);
 
         setContentView(myFrameLayout);
+        syncAutostartUI();
     }
 
     private void debugPrintCodecs() {
@@ -269,6 +300,29 @@ public class SettingsActivity extends Activity {
                 return ((Integer) tag).intValue();
             }
             return 8000;
+        }
+    }
+
+    private class AutostartOnClickListener implements View.OnClickListener {
+        @Override
+        public void onClick(View v) {
+            final boolean enable = v.getId() == R.id.autostart_on;
+            getSharedPreferences(SaidIt.PACKAGE_NAME, MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(SaidIt.AUTO_START_ON_BOOT_KEY, enable)
+                    .apply();
+            syncAutostartUI();
+
+            if (enable && !Settings.canDrawOverlays(SettingsActivity.this)) {
+                Intent intent = new Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.fromParts("package", getPackageName(), null));
+                try {
+                    startActivity(intent);
+                } catch (android.content.ActivityNotFoundException e) {
+                    Log.w(TAG, "Overlay permission settings activity not found", e);
+                }
+            }
         }
     }
 }
