@@ -34,22 +34,6 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           ls -la /dev/kvm
 
-      - name: Set up PulseAudio virtual microphone
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq pulseaudio pulseaudio-utils
-          pulseaudio --check || pulseaudio --start --exit-idle-time=-1 --daemonize=yes
-          pactl load-module module-native-protocol-unix auth-anonymous=1 socket=/tmp/pulse-socket || true
-          pactl load-module module-null-sink sink_name=virtual_mic sink_properties=device.description=virtual_mic
-          pactl set-default-sink virtual_mic
-          pactl set-default-source virtual_mic.monitor
-          pactl set-sink-mute virtual_mic 0
-          pactl set-sink-volume virtual_mic 100%
-          pactl set-source-mute virtual_mic.monitor 0
-          pactl set-source-volume virtual_mic.monitor 100%
-          pactl info
-          pactl list short sources
-
       - name: Install Android 14 emulator and system image
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
@@ -67,12 +51,9 @@ jobs:
             --grpc_python_out=scripts \
             "$ANDROID_HOME/emulator/lib/emulator_controller.proto"
 
-      - name: Create and launch Android 14 AVD with audio enabled
+      - name: Create and launch Android 14 AVD with gRPC audio enabled
         env:
           ANDROID_AVD_HOME: ${{ runner.temp }}/avd
-          PULSE_SERVER: unix:/tmp/pulse-socket
-          QEMU_PA_SERVER: /tmp/pulse-socket
-          PULSE_SOURCE: virtual_mic.monitor
         run: |
           mkdir -p "$ANDROID_AVD_HOME"
           echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
@@ -108,25 +89,19 @@ jobs:
             -gpu swiftshader_indirect \
             -port 5554 \
             -grpc 8554 \
-            -allow-host-audio \
-            -debug audio \
             </dev/null > e2e-artifacts/emulator.log 2>&1 &
 
       - name: Run E2E recording & reboot test
         env:
           PYTHONPATH: scripts
-          PULSE_SERVER: unix:/tmp/pulse-socket
-          PULSE_SOURCE: virtual_mic.monitor
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           which adb
           python3 scripts/e2e_emulator_test.py
 
-      - name: Dump diagnostics on failure
+      - name: Dump emulator log on failure
         if: failure()
         run: |
-          echo "=== pactl list short source-outputs ==="
-          PULSE_SERVER=unix:/tmp/pulse-socket pactl list short source-outputs || true
           echo "=== emulator.log ==="
           cat e2e-artifacts/emulator.log || true
 

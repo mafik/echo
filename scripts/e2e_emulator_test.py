@@ -3,19 +3,19 @@
 
 Covers the full user journey:
 1. Fresh install & first launch (permissions + foreground mic recording).
-2. Auto-probe virtual microphone path (PulseAudio host mic or gRPC injectAudio)
-   to guarantee non-silent audio reaches Echo's AudioRecord before the long run.
-3. Record audio (~2.5 minutes) with a 440 Hz tone. Capture fastlane screenshot 1.png.
-4. Save the clip as "Biology 101.wav". Capture fastlane screenshot 2.png.
-5. Open Settings, enable "Recording after restart" (granting SYSTEM_ALERT_WINDOW).
+2. Inject a continuous 440 Hz tone via emulator gRPC `injectAudio`
+   (MODE_UNSPECIFIED, 48 kHz, 16-bit mono) and record ~2.5 minutes.
+   Capture fastlane screenshot 1.png.
+3. Save the clip as "Biology 101.wav". Capture fastlane screenshot 2.png.
+4. Open Settings, enable "Recording after restart" (granting SYSTEM_ALERT_WINDOW).
    Capture fastlane screenshot 3.png.
-6. Switch tone to 880 Hz and gracefully reboot the emulator
+5. Switch the continuous gRPC tone to 880 Hz and gracefully reboot the emulator
    (`adb shell svc power reboot`), verifying a fresh kernel boot_id.
-7. After unlock, verify Echo auto-started in the background with a microphone FGS
+6. After unlock, verify Echo auto-started in the background with a microphone FGS
    without manually opening the app, wait ~1 minute, then open Echo and save
    "restarted.wav".
-8. Disable listening and capture fastlane screenshot 4.png.
-9. Pull both WAV files and assert valid headers, expected durations, non-silence
+7. Disable listening and capture fastlane screenshot 4.png.
+8. Pull both WAV files and assert valid headers, expected durations, non-silence
    (RMS & peak above threshold), and detected frequencies.
 """
 
@@ -43,8 +43,8 @@ APK_PATH = Path("SaidIt/build/outputs/apk/debug/SaidIt-debug.apk")
 OUT_DIR = Path("e2e-artifacts")
 GRPC_ADDR = os.environ.get("EMULATOR_GRPC_ADDR", "localhost:8554")
 
-FIRST_RECORD_SECONDS = int(os.environ.get("E2E_FIRST_RECORD_SECONDS", "140"))
-POST_REBOOT_RECORD_SECONDS = int(os.environ.get("E2E_POST_REBOOT_RECORD_SECONDS", "55"))
+FIRST_RECORD_SECONDS = int(os.environ.get("E2E_FIRST_RECORD_SECONDS", "150"))
+POST_REBOOT_RECORD_SECONDS = int(os.environ.get("E2E_POST_REBOOT_RECORD_SECONDS", "65"))
 
 _u2_device = None
 
@@ -87,74 +87,8 @@ def adb_shell(cmd: str, check=True, timeout=60) -> str:
     return adb("shell", cmd, check=check, timeout=timeout).stdout
 
 
-class PulseToneGenerator:
-    """Feeds a continuous sine tone into PulseAudio virtual_mic sink via module-sine."""
-
-    def __init__(self, sink_name: str = "virtual_mic"):
-        self.sink_name = sink_name
-        self._module_id = None
-
-    def set_frequency(self, freq_hz: int) -> None:
-        self.stop()
-        log(f"Starting PulseAudio module-sine at {freq_hz} Hz on sink '{self.sink_name}'")
-        res = run_cmd(
-            ["pactl", "load-module", "module-sine", f"sink={self.sink_name}", f"frequency={freq_hz}"],
-            check=True,
-        )
-        self._module_id = res.stdout.strip()
-        log(f"Loaded module-sine (id={self._module_id})")
-
-    def verify_host_capture(self) -> float:
-        """Read 0.25s of PCM directly from virtual_mic.monitor to confirm PulseAudio signal."""
-        proc = subprocess.Popen(
-            [
-                "parec",
-                "-d",
-                f"{self.sink_name}.monitor",
-                "--rate=48000",
-                "--channels=1",
-                "--format=s16le",
-                "--latency-msec=20",
-            ],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        try:
-            target_bytes = 48000 * 2 // 4  # 0.25s of 48kHz 16-bit mono
-            buf = bytearray()
-            deadline = time.time() + 5
-            while len(buf) < target_bytes and time.time() < deadline:
-                chunk = proc.stdout.read(4096)
-                if not chunk:
-                    break
-                buf.extend(chunk)
-        finally:
-            proc.terminate()
-            try:
-                proc.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-
-        n = len(buf) // 2
-        if n == 0:
-            err = proc.stderr.read().decode(errors="replace")
-            raise RuntimeError(f"Host parec captured 0 bytes from {self.sink_name}.monitor: {err}")
-        samples = struct.unpack(f"<{n}h", buf[: n * 2])
-        rms = math.sqrt(sum(s * s for s in samples) / n)
-        peak = max(abs(s) for s in samples)
-        log(f"Host virtual_mic.monitor sanity check: samples={n}, rms={rms:.1f}, peak={peak}")
-        if rms < 1000.0:
-            raise RuntimeError(f"Host virtual_mic.monitor appears silent (rms={rms:.1f}, peak={peak})")
-        return rms
-
-    def stop(self) -> None:
-        if self._module_id is not None:
-            run_cmd(["pactl", "unload-module", self._module_id], check=False)
-            self._module_id = None
-
-
 class GrpcToneInjector:
-    """Streams PCM sine wave into emulator microphone via gRPC injectAudio (MODE_UNSPECIFIED)."""
+    """Streams a continuous PCM sine wave into emulator mic via gRPC injectAudio."""
 
     def __init__(self, grpc_addr: str, freq_hz: float = 440.0, sample_rate: int = 48000):
         self.grpc_addr = grpc_addr
@@ -162,6 +96,7 @@ class GrpcToneInjector:
         self.sample_rate = sample_rate
         self._stop = threading.Event()
         self._thread = None
+        self._channel = None
         self.packets_sent = 0
         self.errors = []
 
@@ -170,21 +105,25 @@ class GrpcToneInjector:
         self.freq_hz = freq_hz
 
     def start(self) -> None:
-        self.stop()
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, name="grpc-audio-injector", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
         self._stop.set()
+        if self._channel is not None:
+            try:
+                self._channel.close()
+            except Exception:
+                pass
         if self._thread is not None:
             self._thread.join(timeout=5)
             self._thread = None
 
     def _packet_generator(self):
-        # 50 ms chunks @ 48 kHz (2400 samples = 4800 bytes), self-paced via MODE_UNSPECIFIED
+        # 50 ms chunks @ 48 kHz (2400 samples = 4800 bytes), paced by emulator via MODE_UNSPECIFIED
         chunk_samples = self.sample_rate // 20
-        amplitude = 20000.0
+        amplitude = 14000.0
         phase = 0.0
 
         audio_fmt = ec_pb2.AudioFormat(
@@ -213,16 +152,23 @@ class GrpcToneInjector:
     def _run(self) -> None:
         while not self._stop.is_set():
             try:
-                with grpc.insecure_channel(self.grpc_addr) as channel:
-                    stub = ec_grpc.EmulatorControllerStub(channel)
-                    log(f"Starting gRPC injectAudio stream (MODE_UNSPECIFIED, {self.sample_rate} Hz, {self.freq_hz} Hz)")
-                    stub.injectAudio(self._packet_generator())
+                self._channel = grpc.insecure_channel(self.grpc_addr)
+                stub = ec_grpc.EmulatorControllerStub(self._channel)
+                log(f"Starting gRPC injectAudio stream (MODE_UNSPECIFIED, {self.sample_rate} Hz, {self.freq_hz} Hz)")
+                stub.injectAudio(self._packet_generator())
             except Exception as e:
                 if self._stop.is_set():
                     break
                 self.errors.append(str(e))
                 log(f"gRPC injectAudio interrupted ({e}); retrying in 1s...")
                 time.sleep(1)
+            finally:
+                if self._channel is not None:
+                    try:
+                        self._channel.close()
+                    except Exception:
+                        pass
+                    self._channel = None
 
 
 def wait_for_boot(timeout_sec: int = 300) -> None:
@@ -391,7 +337,7 @@ def save_clip(clip_name: str, capture_dialog_screenshot: str = None) -> None:
     time.sleep(1)
 
 
-def measure_wav_stats(wav_path: Path, expected_freq_hz: float) -> dict:
+def analyze_wav(wav_path: Path, min_duration_sec: float, expected_freq_hz: float) -> dict:
     if not wav_path.exists():
         raise AssertionError(f"WAV file does not exist: {wav_path}")
 
@@ -431,7 +377,7 @@ def measure_wav_stats(wav_path: Path, expected_freq_hz: float) -> dict:
             zero_crossings += 1
     est_freq_hz = zero_crossings / 2.0
 
-    return {
+    report = {
         "file": wav_path.name,
         "size_bytes": wav_path.stat().st_size,
         "sample_rate": framerate,
@@ -444,36 +390,21 @@ def measure_wav_stats(wav_path: Path, expected_freq_hz: float) -> dict:
         "estimated_mid_freq_hz": round(est_freq_hz, 1),
         "expected_freq_hz": expected_freq_hz,
     }
-
-
-def analyze_wav(wav_path: Path, min_duration_sec: float, expected_freq_hz: float) -> dict:
-    report = measure_wav_stats(wav_path, expected_freq_hz)
     log(f"WAV analysis for {wav_path.name}: {json.dumps(report)}")
 
-    if report["duration_sec"] < min_duration_sec:
+    if duration_sec < min_duration_sec:
         raise AssertionError(
-            f"{wav_path.name} too short: {report['duration_sec']:.2f}s < expected {min_duration_sec:.2f}s"
+            f"{wav_path.name} too short: {duration_sec:.2f}s < expected {min_duration_sec:.2f}s"
         )
-    if report["rms"] < 200.0 or report["peak"] < 1000:
+    if rms < 200.0 or peak < 1000:
         raise AssertionError(
-            f"{wav_path.name} appears to be silent! rms={report['rms']:.2f}, peak={report['peak']}"
+            f"{wav_path.name} appears to be silent! rms={rms:.2f}, peak={peak}"
         )
-    if report["total_seconds"] > 0 and (report["non_silent_seconds"] / float(report["total_seconds"])) < 0.7:
+    if total_windows > 0 and (nonzero_windows / float(total_windows)) < 0.7:
         raise AssertionError(
-            f"{wav_path.name} has too much silence: only {report['non_silent_seconds']}/{report['total_seconds']}s non-silent"
+            f"{wav_path.name} has too much silence: only {nonzero_windows}/{total_windows}s non-silent"
         )
     return report
-
-
-def probe_audio_clip(probe_name: str) -> dict:
-    save_clip(probe_name)
-    local_probe = OUT_DIR / f"{probe_name}.wav"
-    adb("pull", f"/sdcard/Music/Echo/{probe_name}.wav", str(local_probe))
-    adb_shell(f"rm -f '/sdcard/Music/Echo/{probe_name}.wav'", check=False)
-    stats = measure_wav_stats(local_probe, expected_freq_hz=440.0)
-    local_probe.unlink(missing_ok=True)
-    log(f"Audio probe '{probe_name}': {json.dumps(stats)}")
-    return stats
 
 
 def main() -> None:
@@ -481,12 +412,7 @@ def main() -> None:
     if not APK_PATH.exists():
         raise FileNotFoundError(f"Debug APK not found at {APK_PATH}")
 
-    pulse_tone = PulseToneGenerator("virtual_mic")
     grpc_tone = GrpcToneInjector(GRPC_ADDR, freq_hz=440.0, sample_rate=48000)
-    active_audio_mode = "pulseaudio"
-
-    pulse_tone.set_frequency(440)
-    pulse_tone.verify_host_capture()
 
     wait_for_boot()
     unlock_screen()
@@ -494,8 +420,7 @@ def main() -> None:
     adb_shell("settings put global window_animation_scale 0", check=False)
     adb_shell("settings put global transition_animation_scale 0", check=False)
     adb_shell("settings put global animator_duration_scale 0", check=False)
-    res_mic = adb("emu", "avd", "hostmicon", check=False)
-    log(f"adb emu avd hostmicon -> rc={res_mic.returncode}, out={res_mic.stdout.strip()!r}")
+    adb("emu", "avd", "hostmicoff", check=False)
 
     try:
         # 1. Fresh install
@@ -514,40 +439,16 @@ def main() -> None:
         log("Launching SaidItActivity...")
         adb_shell(f"am start -n {ACTIVITY}")
         wait_for_node(resource_id=f"{PKG}:id/listen_button", text="Echo enabled", timeout=30)
-        time.sleep(5)
+        time.sleep(3)
         assert_mic_fgs_running("initial launch")
 
-        pa_so = run_cmd(["pactl", "list", "short", "source-outputs"], check=False).stdout.strip()
-        log(f"PulseAudio source-outputs while Echo records:\n{pa_so}")
-
-        # Quick 5s audio probe to confirm non-silent signal reaches Echo before the 2.5m wait
-        probe1 = probe_audio_clip("_probe_pa")
-        if probe1["rms"] < 200.0:
-            log("PulseAudio host mic probe was silent; switching to gRPC injectAudio (MODE_UNSPECIFIED, 48 kHz)...")
-            active_audio_mode = "grpc"
-            pulse_tone.stop()
-            adb("emu", "avd", "hostmicoff", check=False)
-            grpc_tone.start()
-            time.sleep(6)
-            probe2 = probe_audio_clip("_probe_grpc")
-            if probe2["rms"] < 200.0:
-                raise RuntimeError(
-                    f"Both PulseAudio (rms={probe1['rms']}) and gRPC injectAudio (rms={probe2['rms']}, "
-                    f"packets={grpc_tone.packets_sent}, errors={grpc_tone.errors}) produced silent audio!"
-                )
-            # Clear Echo's memory buffer by toggling off/on so Biology 101.wav starts clean with non-silent audio
-            log("gRPC injectAudio verified non-silent! Resetting Echo buffer for clean Biology 101 recording...")
-            tap_node(resource_id=f"{PKG}:id/listen_button")
-            wait_for_node(resource_id=f"{PKG}:id/listen_button", text="Echo disabled", timeout=20)
-            time.sleep(1)
-            tap_node(resource_id=f"{PKG}:id/listen_button")
-            wait_for_node(resource_id=f"{PKG}:id/listen_button", text="Echo enabled", timeout=20)
-            time.sleep(2)
-        else:
-            log(f"PulseAudio host mic verified non-silent (rms={probe1['rms']}, freq~{probe1['estimated_mid_freq_hz']} Hz)!")
+        # Start single continuous gRPC injectAudio stream (MODE_UNSPECIFIED, 48 kHz, 440 Hz)
+        grpc_tone.start()
+        time.sleep(2)
+        log(f"gRPC audio injector running (packets_sent={grpc_tone.packets_sent})")
 
         # 2. Record for ~2.5 minutes using real wall-clock time
-        log(f"Recording initial audio clip for {FIRST_RECORD_SECONDS}s (440 Hz via {active_audio_mode})...")
+        log(f"Recording initial audio clip for {FIRST_RECORD_SECONDS}s (440 Hz tone)...")
         rec_start = time.monotonic()
         rec_deadline = rec_start + FIRST_RECORD_SECONDS
         while True:
@@ -562,7 +463,7 @@ def main() -> None:
                 hist_text = hist.attrib.get("text") if hist is not None else "N/A"
             except Exception as e:
                 hist_text = f"err:{e}"
-            log(f"Recording progress: {elapsed}/{FIRST_RECORD_SECONDS}s, history_size={hist_text!r}")
+            log(f"Recording progress: {elapsed}/{FIRST_RECORD_SECONDS}s, history_size={hist_text!r}, packets={grpc_tone.packets_sent}")
 
         # Screenshot 1: Main screen (Echo enabled) matching fastlane/1.png
         screencap("1.png")
@@ -607,19 +508,14 @@ def main() -> None:
             adb_shell("input keyevent KEYCODE_BACK")
         wait_for_node(resource_id=f"{PKG}:id/listen_button", timeout=20)
 
-        # 5. Switch tone to 880 Hz and gracefully reboot the emulator so AppOps flushes to disk
+        # 5. Switch continuous tone to 880 Hz and gracefully reboot the emulator
         global _u2_device
         _u2_device = None
         pre_reboot_ops = adb_shell(f"appops get {PKG} SYSTEM_ALERT_WINDOW", check=False).strip()
         old_boot_id = adb_shell("cat /proc/sys/kernel/random/boot_id", check=False).strip()
         log(f"Pre-reboot SYSTEM_ALERT_WINDOW appop: {pre_reboot_ops!r}, boot_id={old_boot_id!r}")
 
-        if active_audio_mode == "pulseaudio":
-            pulse_tone.set_frequency(880)
-        else:
-            grpc_tone.stop()
-            grpc_tone.set_frequency(880.0)
-
+        grpc_tone.set_frequency(880.0)
         log("Rebooting emulator gracefully via `adb shell svc power reboot`...")
         adb_shell("svc power reboot", check=False)
         reboot_deadline = time.time() + 300
@@ -634,10 +530,6 @@ def main() -> None:
 
         wait_for_boot(timeout_sec=300)
         unlock_screen()
-        if active_audio_mode == "pulseaudio":
-            adb("emu", "avd", "hostmicon", check=False)
-        else:
-            adb("emu", "avd", "hostmicoff", check=False)
         post_reboot_ops = adb_shell(f"appops get {PKG} SYSTEM_ALERT_WINDOW", check=False).strip()
         log(f"Post-reboot SYSTEM_ALERT_WINDOW appop: {post_reboot_ops!r}")
 
@@ -657,16 +549,21 @@ def main() -> None:
         if not boot_started:
             raise AssertionError("SaidItService did not auto-start after reboot!")
 
-        if active_audio_mode == "grpc":
-            grpc_tone.start()
-
+        # Check logcat specifically for Echo (not unrelated system apps like Google Messages)
         boot_logcat = adb_shell("logcat -d", check=False)
         (OUT_DIR / "logcat_after_boot.txt").write_text(boot_logcat)
-        if "Foreground service started from background can not have" in boot_logcat and PKG in boot_logcat:
-            raise AssertionError("Logcat indicates background microphone access denial after boot!")
+        denial_lines = [
+            line
+            for line in boot_logcat.splitlines()
+            if "Foreground service started from background can not have" in line and PKG in line
+        ]
+        if denial_lines:
+            raise AssertionError(
+                f"Logcat indicates background microphone access denial for Echo after boot: {denial_lines}"
+            )
 
         # 6. Wait ~1 minute after restart while Echo records in the background (880 Hz tone)
-        log(f"Waiting {POST_REBOOT_RECORD_SECONDS}s after reboot while Echo records in background (880 Hz via {active_audio_mode})...")
+        log(f"Waiting {POST_REBOOT_RECORD_SECONDS}s after reboot while Echo records in background (880 Hz tone)...")
         time.sleep(POST_REBOOT_RECORD_SECONDS)
 
         # Open Echo to save the post-reboot clip
@@ -698,9 +595,10 @@ def main() -> None:
         adb("pull", "/sdcard/Music/Echo/restarted.wav", str(res_wav))
 
         report = {
-            "audio_injection_mode": active_audio_mode,
             "biology_101": analyze_wav(bio_wav, min_duration_sec=110.0, expected_freq_hz=440.0),
             "restarted": analyze_wav(res_wav, min_duration_sec=50.0, expected_freq_hz=880.0),
+            "grpc_packets_sent": grpc_tone.packets_sent,
+            "grpc_errors": grpc_tone.errors,
         }
         (OUT_DIR / "audio_report.json").write_text(json.dumps(report, indent=2))
         log("ALL E2E CHECKS PASSED!")
@@ -711,7 +609,6 @@ def main() -> None:
         except Exception as e:
             log(f"Failed to capture final logcat: {e}")
         grpc_tone.stop()
-        pulse_tone.stop()
 
 
 if __name__ == "__main__":
