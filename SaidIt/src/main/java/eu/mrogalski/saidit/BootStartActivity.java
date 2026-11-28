@@ -20,7 +20,7 @@ import androidx.core.content.ContextCompat;
  */
 public class BootStartActivity extends Activity {
     private static final String TAG = BootStartActivity.class.getSimpleName();
-    private static final long FINISH_TIMEOUT_MS = 3000;
+    private static final long FINISH_TIMEOUT_MS = 8000;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean serviceStartRequested = false;

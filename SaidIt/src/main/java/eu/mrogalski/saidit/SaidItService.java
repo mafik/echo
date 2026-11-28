@@ -74,15 +74,6 @@ public class SaidItService extends Service {
         audioThread.start();
         audioHandler = new Handler(audioThread.getLooper());
 
-        if (preferences.getBoolean(AUDIO_MEMORY_ENABLED_KEY, true)
-                && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            try {
-                startForegroundService(new Intent(this, this.getClass()));
-            } catch (RuntimeException e) {
-                Log.e(TAG, "Unable to start foreground service from onCreate", e);
-            }
-        }
-
     }
 
     @Override
@@ -138,19 +129,25 @@ public class SaidItService extends Service {
             return;
         }
 
-        startAudioCapture();
+        startAudioCapture(null);
     }
 
-    private void startAudioCapture() {
+    private void startAudioCapture(final ResultReceiver resultReceiver) {
         switch(state) {
             case STATE_READY:
                 break;
             case STATE_LISTENING:
             case STATE_RECORDING:
+                if (resultReceiver != null) {
+                    resultReceiver.send(Activity.RESULT_OK, null);
+                }
                 return;
         }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             Log.w(TAG, "RECORD_AUDIO permission missing, cannot start listening");
+            if (resultReceiver != null) {
+                resultReceiver.send(Activity.RESULT_CANCELED, null);
+            }
             return;
         }
         state = STATE_LISTENING;
@@ -178,15 +175,32 @@ public class SaidItService extends Service {
                     audioRecord.release();
                     audioRecord = null;
                     state = STATE_READY;
+                    if (resultReceiver != null) {
+                        resultReceiver.send(Activity.RESULT_CANCELED, null);
+                    }
                     return;
                 }
 
-                Log.d(TAG, "Audio: STARTING AudioRecord");
+                Log.d(TAG, "Audio: ALLOCATING AudioMemory");
                 audioMemory.allocate(memorySize);
 
                 Log.d(TAG, "Audio: STARTING AudioRecord");
-                audioRecord.startRecording();
+                try {
+                    audioRecord.startRecording();
+                } catch (IllegalStateException | SecurityException e) {
+                    Log.e(TAG, "Audio: START RECORDING ERROR - releasing resources", e);
+                    audioRecord.release();
+                    audioRecord = null;
+                    state = STATE_READY;
+                    if (resultReceiver != null) {
+                        resultReceiver.send(Activity.RESULT_CANCELED, null);
+                    }
+                    return;
+                }
                 audioHandler.post(audioReader);
+                if (resultReceiver != null) {
+                    resultReceiver.send(Activity.RESULT_OK, null);
+                }
             }
         });
 
@@ -610,10 +624,8 @@ public class SaidItService extends Service {
 
         final SharedPreferences preferences = this.getSharedPreferences(PACKAGE_NAME, MODE_PRIVATE);
         if (preferences.getBoolean(AUDIO_MEMORY_ENABLED_KEY, true)) {
-            startAudioCapture();
-        }
-
-        if (resultReceiver != null) {
+            startAudioCapture(resultReceiver);
+        } else if (resultReceiver != null) {
             resultReceiver.send(Activity.RESULT_OK, null);
         }
         return START_STICKY;
