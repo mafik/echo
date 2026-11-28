@@ -39,6 +39,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq pulseaudio pulseaudio-utils
           pulseaudio --check || pulseaudio --start --exit-idle-time=-1 --daemonize=yes
+          pactl load-module module-native-protocol-unix auth-anonymous=1 socket=/tmp/pulse-socket || true
           pactl load-module module-null-sink sink_name=virtual_mic sink_properties=device.description=virtual_mic
           pactl set-default-sink virtual_mic
           pactl set-default-source virtual_mic.monitor
@@ -57,12 +58,20 @@ jobs:
             "emulator" \
             "system-images;android-34;google_apis;x86_64"
 
-      - name: Install Python UI automation dependencies
-        run: pip install --quiet uiautomator2
+      - name: Install Python UI & gRPC audio dependencies
+        run: |
+          pip install --quiet uiautomator2 grpcio grpcio-tools
+          python3 -m grpc_tools.protoc \
+            -I "$ANDROID_HOME/emulator/lib" \
+            --python_out=scripts \
+            --grpc_python_out=scripts \
+            "$ANDROID_HOME/emulator/lib/emulator_controller.proto"
 
-      - name: Create and launch Android 14 AVD with host audio enabled
+      - name: Create and launch Android 14 AVD with audio enabled
         env:
           ANDROID_AVD_HOME: ${{ runner.temp }}/avd
+          PULSE_SERVER: unix:/tmp/pulse-socket
+          QEMU_PA_SERVER: /tmp/pulse-socket
           PULSE_SOURCE: virtual_mic.monitor
         run: |
           mkdir -p "$ANDROID_AVD_HOME"
@@ -98,11 +107,15 @@ jobs:
             -no-boot-anim \
             -gpu swiftshader_indirect \
             -port 5554 \
+            -grpc 8554 \
             -allow-host-audio \
+            -debug audio \
             </dev/null > e2e-artifacts/emulator.log 2>&1 &
 
       - name: Run E2E recording & reboot test
         env:
+          PYTHONPATH: scripts
+          PULSE_SERVER: unix:/tmp/pulse-socket
           PULSE_SOURCE: virtual_mic.monitor
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
@@ -113,7 +126,7 @@ jobs:
         if: failure()
         run: |
           echo "=== pactl list short source-outputs ==="
-          pactl list short source-outputs || true
+          PULSE_SERVER=unix:/tmp/pulse-socket pactl list short source-outputs || true
           echo "=== emulator.log ==="
           cat e2e-artifacts/emulator.log || true
 
