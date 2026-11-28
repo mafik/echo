@@ -94,7 +94,16 @@ jobs:
       - name: Run E2E recording & reboot test
         env:
           PYTHONPATH: scripts
-        run: python3 scripts/e2e_emulator_test.py
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          which adb
+          python3 scripts/e2e_emulator_test.py
+
+      - name: Dump emulator log on failure
+        if: failure()
+        run: |
+          echo "=== emulator.log ==="
+          cat e2e-artifacts/emulator.log || true
 
       - name: Upload E2E artifacts (screenshots, recordings, logs)
         if: always()
