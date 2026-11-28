@@ -28,18 +28,46 @@
             android:background="@drawable/dialog_content"
             android:orientation="vertical">
 
-            <TextView
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/small_round"
-                android:tag="bold"
-                android:text="@string/recording_done_filename" />
+                android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/recording_done_filename"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="" />
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:tag="bold"
+                        android:text="@string/recording_done_filename" />
+
+                    <TextView
+                        android:id="@+id/recording_done_filename"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="" />
+
+                </LinearLayout>
+
+                <ImageButton
+                    android:id="@+id/recording_done_rename"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:layout_marginStart="@dimen/small_round"
+                    android:layout_weight="0"
+                    android:background="@drawable/white_button"
+                    android:contentDescription="@string/rename_recording"
+                    android:shadowColor="@color/transparent"
+                    android:src="@drawable/ic_action_edit"
+                    android:textSize="@dimen/info_text_size" />
+
+            </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"

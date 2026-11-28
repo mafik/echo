@@ -308,12 +308,21 @@ def assert_mic_fgs_running(context_label: str) -> str:
 
 
 def save_clip(clip_name: str, capture_dialog_screenshot: str = None) -> None:
-    log(f"Saving clip as '{clip_name}.wav'...")
+    log(f"Dumping clip with automatic filename, then renaming to '{clip_name}.wav'...")
     tap_node(resource_id=f"{PKG}:id/record_last_max")
-    tap_node(resource_id=f"{PKG}:id/recording_name")
-    time.sleep(0.5)
-    escaped = clip_name.replace(" ", "%s")
-    adb_shell(f"input text {escaped}")
+
+    # RecordingDoneDialog must open immediately with an automatic "Echo - ....wav" filename (no pre-save prompt)
+    done_node = wait_for_node(resource_id=f"{PKG}:id/recording_done_filename", timeout=30)
+    auto_name = done_node.attrib.get("text", "")
+    log(f"RecordingDoneDialog displayed automatic filename: {auto_name!r}")
+    if not (auto_name.startswith("Echo - ") and auto_name.endswith(".wav")):
+        raise AssertionError(f"Expected automatic 'Echo - ...wav' filename, got {auto_name!r}")
+
+    # Rename using the new button next to the filename in RecordingDoneDialog
+    tap_node(resource_id=f"{PKG}:id/recording_done_rename")
+    wait_for_node(resource_id=f"{PKG}:id/recording_name", timeout=20)
+    d = get_u2_device()
+    d(resourceId=f"{PKG}:id/recording_name").set_text(clip_name)
     time.sleep(0.5)
     try:
         tap_node(resource_id="android:id/button1", timeout=10)
@@ -322,12 +331,9 @@ def save_clip(clip_name: str, capture_dialog_screenshot: str = None) -> None:
         time.sleep(0.5)
         tap_node(resource_id="android:id/button1", timeout=15)
 
-    done_node = wait_for_node(resource_id=f"{PKG}:id/recording_done_filename", timeout=30)
-    shown_name = done_node.attrib.get("text", "")
-    log(f"RecordingDoneDialog displayed filename: {shown_name!r}")
     expected_name = f"{clip_name}.wav"
-    if shown_name != expected_name:
-        raise AssertionError(f"Expected filename {expected_name!r} in dialog, got {shown_name!r}")
+    wait_for_node(resource_id=f"{PKG}:id/recording_done_filename", text=expected_name, timeout=20)
+    log(f"RecordingDoneDialog updated filename to: {expected_name!r}")
 
     if capture_dialog_screenshot:
         time.sleep(0.5)
@@ -335,6 +341,29 @@ def save_clip(clip_name: str, capture_dialog_screenshot: str = None) -> None:
 
     adb_shell("input keyevent KEYCODE_BACK")
     time.sleep(1)
+
+
+def verify_long_press_recording_no_progress_dialog() -> None:
+    log("Verifying long-press continuous recording starts without ProgressDialog...")
+    btn = wait_for_node(resource_id=f"{PKG}:id/record_last_minute", timeout=20)
+    cx, cy = parse_bounds_center(btn.attrib["bounds"])
+    adb_shell(f"input swipe {cx} {cy} {cx} {cy} 1000")
+
+    wait_for_node(resource_id=f"{PKG}:id/rec_stop_button", timeout=20)
+    root = dump_ui_xml()
+    if find_node(root, text="Recording...") is not None:
+        raise AssertionError("Useless 'Recording...' ProgressDialog still appeared on startRecording!")
+
+    time.sleep(2)
+    tap_node(resource_id=f"{PKG}:id/rec_stop_button", timeout=20)
+    done_node = wait_for_node(resource_id=f"{PKG}:id/recording_done_filename", timeout=30)
+    auto_name = done_node.attrib.get("text", "")
+    log(f"Continuous recording saved with automatic filename: {auto_name!r}")
+    if not (auto_name.startswith("Echo - ") and auto_name.endswith(".wav")):
+        raise AssertionError(f"Expected automatic 'Echo - ...wav' filename after continuous recording, got {auto_name!r}")
+    adb_shell("input keyevent KEYCODE_BACK")
+    time.sleep(1)
+    adb_shell(f"rm -f '/sdcard/Music/Echo/{auto_name}'", check=False)
 
 
 def analyze_wav(wav_path: Path, min_duration_sec: float, expected_freq_hz: float) -> dict:
@@ -577,6 +606,7 @@ def main() -> None:
         log(f"Post-reboot history_size immediately after opening UI: {hist.attrib.get('text') if hist is not None else 'N/A'!r}")
 
         save_clip("restarted")
+        verify_long_press_recording_no_progress_dialog()
 
         # 7. Disable listening and capture Screenshot 4 (Echo disabled) matching fastlane/4.png
         log("Disabling Echo listening for screenshot 4.png...")
