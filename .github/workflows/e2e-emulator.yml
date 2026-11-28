@@ -52,14 +52,23 @@ jobs:
             "$ANDROID_HOME/emulator/lib/emulator_controller.proto"
 
       - name: Create and launch Android 14 AVD with gRPC audio enabled
+        env:
+          ANDROID_AVD_HOME: ${{ runner.temp }}/avd
         run: |
+          mkdir -p "$ANDROID_AVD_HOME"
           echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
             --force \
             --name echo_api34 \
             --package "system-images;android-34;google_apis;x86_64" \
             --device "pixel_6"
 
-          AVD_CONFIG="$HOME/.android/avd/echo_api34.avd/config.ini"
+          AVD_CONFIG="$ANDROID_AVD_HOME/echo_api34.avd/config.ini"
+          if [ ! -f "$AVD_CONFIG" ]; then
+            AVD_CONFIG=$(find "$HOME" "$RUNNER_TEMP" -path "*/echo_api34.avd/config.ini" 2>/dev/null | head -n 1)
+          fi
+          echo "Using AVD config: $AVD_CONFIG"
+          test -f "$AVD_CONFIG"
+
           cat << 'EOF' >> "$AVD_CONFIG"
           hw.audioInput=yes
           hw.audioOutput=yes
