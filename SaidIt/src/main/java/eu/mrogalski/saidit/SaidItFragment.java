@@ -84,7 +84,12 @@ public class SaidItFragment extends Fragment {
         super.onStart();
         final Activity activity = getActivity();
         assert activity != null;
-        activity.bindService(new Intent(activity, SaidItService.class), echoConnection, Context.BIND_AUTO_CREATE);
+        Intent serviceIntent = new Intent(activity, SaidItService.class);
+        if (activity.getSharedPreferences(SaidIt.PACKAGE_NAME, Context.MODE_PRIVATE)
+                .getBoolean(SaidIt.AUDIO_MEMORY_ENABLED_KEY, true)) {
+            activity.startForegroundService(serviceIntent);
+        }
+        activity.bindService(serviceIntent, echoConnection, Context.BIND_AUTO_CREATE);
     }
 
     @Override

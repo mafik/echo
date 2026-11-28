@@ -116,6 +116,14 @@
     <string name="option_b_audio_quality">B) Jakość dźwięku</string>
     <string name="used_ram_description">Echo oraz inne aplikacje wykorzystują pomięć telefonu do zapisywania swoich danych. Duże wykorzystanie pamięci może spowolnić pozostałe aplikacje.</string>
     <string name="audio_quality_description">Jakość 8kHz wystarcza do zapisu ludzkiej mowy. Wyższe opcje pozwalają na znalezienie kompromisu między jakością nagrania, a zużyciem pamięci.</string>
+    <string name="option_start_on_boot">Nagrywanie po restarcie jest obecnie:</string>
+    <string name="autostart_off">Wyłączone</string>
+    <string name="autostart_on">Włączone</string>
+    <string name="autostart_description_off">Włącz jeśli chcesz, żeby Echo startowało automatycznie. Normalnie Android zabrania nagrywania dźwięku przy starcie, ale uprawnienie \"Wyświetlaj nad innymi aplikacjami\" pozwala to obejść. Po kliknięciu WŁĄCZONE wyświetli ci się okienko gdzie będziesz musiał(a) przyznać to uprawnienie.</string>
+    <string name="autostart_description_on">Włącz jeśli chcesz, żeby Echo startowało automatycznie.</string>
+    <string name="autostart_description_needs_overlay">Przyznaj brakujące uprawnienie jeśli chcesz, żeby Echo startowało automatycznie. Normalnie Android zabrania nagrywania dźwięku przy starcie, ale uprawnienie \"Wyświetlaj nad innymi aplikacjami\" pozwala to obejść. Po kliknięciu WŁĄCZONE wyświetli ci się okienko gdzie będziesz musiał(a) przyznać to uprawnienie.</string>
+    <string name="boot_resume_notification_title">Echo zatrzymane po restarcie</string>
+    <string name="boot_resume_notification_text">Dotknij, aby wznowić nasłuchiwanie</string>
     <string name="settings_return">Powrót</string>
 
     <!-- Others -->

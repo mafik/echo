@@ -1,14 +1,18 @@
 package eu.mrogalski.saidit;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
+import android.app.Activity;
 import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.media.AudioFormat;
 import android.media.AudioManager;
@@ -22,8 +26,10 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.ResultReceiver;
 import android.os.SystemClock;
 import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
 import android.text.format.DateUtils;
 import android.util.Log;
 import android.widget.Toast;
@@ -38,7 +44,9 @@ import static eu.mrogalski.saidit.SaidIt.*;
 public class SaidItService extends Service {
     static final String TAG = SaidItService.class.getSimpleName();
     private static final int FOREGROUND_NOTIFICATION_ID = 458;
-    private static final String YOUR_NOTIFICATION_CHANNEL_ID = "SaidItServiceChannel";
+    static final int BOOT_NOTIFICATION_ID = 459;
+    static final String YOUR_NOTIFICATION_CHANNEL_ID = "SaidItServiceChannel";
+    static final String EXTRA_RESULT_RECEIVER = "result_receiver";
 
     volatile int SAMPLE_RATE;
     volatile int FILL_RATE;
@@ -65,10 +73,6 @@ public class SaidItService extends Service {
         audioThread = new HandlerThread("audioThread", Thread.MAX_PRIORITY);
         audioThread.start();
         audioHandler = new Handler(audioThread.getLooper());
-
-        if(preferences.getBoolean(AUDIO_MEMORY_ENABLED_KEY, true)) {
-            innerStartListening();
-        }
 
     }
 
@@ -117,11 +121,38 @@ public class SaidItService extends Service {
             case STATE_RECORDING:
                 return;
         }
+
+        try {
+            startForegroundService(new Intent(this, this.getClass()));
+        } catch (RuntimeException e) {
+            Log.e(TAG, "Failed to start foreground service in innerStartListening", e);
+            return;
+        }
+
+        startAudioCapture(null);
+    }
+
+    private void startAudioCapture(final ResultReceiver resultReceiver) {
+        switch(state) {
+            case STATE_READY:
+                break;
+            case STATE_LISTENING:
+            case STATE_RECORDING:
+                if (resultReceiver != null) {
+                    resultReceiver.send(Activity.RESULT_OK, null);
+                }
+                return;
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            Log.w(TAG, "RECORD_AUDIO permission missing, cannot start listening");
+            if (resultReceiver != null) {
+                resultReceiver.send(Activity.RESULT_CANCELED, null);
+            }
+            return;
+        }
         state = STATE_LISTENING;
 
         Log.d(TAG, "Queueing: START LISTENING");
-
-        startService(new Intent(this, this.getClass()));
 
         final long memorySize = getSharedPreferences(PACKAGE_NAME, MODE_PRIVATE).getLong(AUDIO_MEMORY_SIZE_KEY, Runtime.getRuntime().maxMemory() / 4);
 
@@ -144,15 +175,32 @@ public class SaidItService extends Service {
                     audioRecord.release();
                     audioRecord = null;
                     state = STATE_READY;
+                    if (resultReceiver != null) {
+                        resultReceiver.send(Activity.RESULT_CANCELED, null);
+                    }
                     return;
                 }
 
-                Log.d(TAG, "Audio: STARTING AudioRecord");
+                Log.d(TAG, "Audio: ALLOCATING AudioMemory");
                 audioMemory.allocate(memorySize);
 
                 Log.d(TAG, "Audio: STARTING AudioRecord");
-                audioRecord.startRecording();
+                try {
+                    audioRecord.startRecording();
+                } catch (IllegalStateException | SecurityException e) {
+                    Log.e(TAG, "Audio: START RECORDING ERROR - releasing resources", e);
+                    audioRecord.release();
+                    audioRecord = null;
+                    state = STATE_READY;
+                    if (resultReceiver != null) {
+                        resultReceiver.send(Activity.RESULT_CANCELED, null);
+                    }
+                    return;
+                }
                 audioHandler.post(audioReader);
+                if (resultReceiver != null) {
+                    resultReceiver.send(Activity.RESULT_OK, null);
+                }
             }
         });
 
@@ -177,8 +225,10 @@ public class SaidItService extends Service {
             @Override
             public void run() {
                 Log.d(TAG, "Executing: STOP LISTENING");
-                if(audioRecord != null)
+                if(audioRecord != null) {
                     audioRecord.release();
+                    audioRecord = null;
+                }
                 audioHandler.removeCallbacks(audioReader);
                 audioMemory.allocate(0);
             }
@@ -436,6 +486,9 @@ public class SaidItService extends Service {
         @Override
         public int consume(final byte[] array, final int offset, final int count) throws IOException {
 //            Log.d(TAG, "READING " + count + " B");
+            if (audioRecord == null) {
+                return 0;
+            }
             final int read = audioRecord.read(array, offset, count, AudioRecord.READ_NON_BLOCKING);
             if (read == AudioRecord.ERROR_BAD_VALUE) {
                 Log.e(TAG, "AUDIO RECORD ERROR - BAD VALUE");
@@ -529,9 +582,52 @@ public class SaidItService extends Service {
         }
     }
 
+    @SuppressWarnings("deprecation")
+    private static ResultReceiver getResultReceiver(Intent intent) {
+        if (intent == null) {
+            return null;
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            return intent.getParcelableExtra(EXTRA_RESULT_RECEIVER, ResultReceiver.class);
+        }
+        return intent.getParcelableExtra(EXTRA_RESULT_RECEIVER);
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        startForeground(FOREGROUND_NOTIFICATION_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+        ResultReceiver resultReceiver = getResultReceiver(intent);
+
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            Log.w(TAG, "RECORD_AUDIO permission missing in onStartCommand");
+            if (resultReceiver != null) {
+                resultReceiver.send(Activity.RESULT_CANCELED, null);
+            }
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+
+        try {
+            startForeground(FOREGROUND_NOTIFICATION_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+        } catch (SecurityException | IllegalStateException e) {
+            Log.e(TAG, "Failed to enter foreground with microphone type", e);
+            if (resultReceiver != null) {
+                resultReceiver.send(Activity.RESULT_CANCELED, null);
+            }
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+
+        NotificationManager notificationManager = getSystemService(NotificationManager.class);
+        if (notificationManager != null) {
+            notificationManager.cancel(BOOT_NOTIFICATION_ID);
+        }
+
+        final SharedPreferences preferences = this.getSharedPreferences(PACKAGE_NAME, MODE_PRIVATE);
+        if (preferences.getBoolean(AUDIO_MEMORY_ENABLED_KEY, true)) {
+            startAudioCapture(resultReceiver);
+        } else if (resultReceiver != null) {
+            resultReceiver.send(Activity.RESULT_OK, null);
+        }
         return START_STICKY;
     }
 
@@ -549,6 +645,18 @@ public class SaidItService extends Service {
                 restartServicePendingIntent);
     }
 
+    static void ensureNotificationChannel(Context context) {
+        NotificationChannel channel = new NotificationChannel(
+                YOUR_NOTIFICATION_CHANNEL_ID,
+                "Recording Channel",
+                NotificationManager.IMPORTANCE_DEFAULT
+        );
+        NotificationManager notificationManager = context.getSystemService(NotificationManager.class);
+        if (notificationManager != null) {
+            notificationManager.createNotificationChannel(channel);
+        }
+    }
+
     private Notification buildNotification() {
         Intent intent = new Intent(this, SaidItActivity.class);
         PendingIntent pendingIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE);
@@ -561,14 +669,7 @@ public class SaidItService extends Service {
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setOngoing(true); // Ensure notification is ongoing
 
-        // Create the notification channel
-        NotificationChannel channel = new NotificationChannel(
-                YOUR_NOTIFICATION_CHANNEL_ID,
-                "Recording Channel",
-                NotificationManager.IMPORTANCE_DEFAULT
-        );
-        NotificationManager notificationManager = getSystemService(NotificationManager.class);
-        notificationManager.createNotificationChannel(channel);
+        ensureNotificationChannel(this);
 
         return notificationBuilder.build();
     }
