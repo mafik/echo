@@ -236,6 +236,15 @@ def wait_for_node(resource_id: str = None, text: str = None, text_contains: str 
         try:
             root = dump_ui_xml()
             last_xml = root
+            anr_close = find_node(root, resource_id="android:id/aerr_close")
+            if anr_close is not None:
+                title_node = find_node(root, resource_id="android:id/alertTitle")
+                title = title_node.attrib.get("text", "") if title_node is not None else "ANR"
+                cx, cy = parse_bounds_center(anr_close.attrib["bounds"])
+                log(f"Dismissing system dialog ({title!r}) via Close app at ({cx}, {cy})")
+                adb_shell(f"input tap {cx} {cy}", check=False)
+                time.sleep(1)
+                continue
             node = find_node(root, resource_id=resource_id, text=text, text_contains=text_contains)
             if node is not None:
                 return node
@@ -392,10 +401,12 @@ def main() -> None:
     wait_for_boot()
     unlock_screen()
 
-    # Configure clean status bar look and disable animations for deterministic UI tests
+    # Configure clean status bar look and disable animations / system ANR popups for deterministic UI tests
     adb_shell("settings put global window_animation_scale 0", check=False)
     adb_shell("settings put global transition_animation_scale 0", check=False)
     adb_shell("settings put global animator_duration_scale 0", check=False)
+    adb_shell("settings put global hide_error_dialogs 1", check=False)
+    adb_shell("settings put secure anr_show_background 0", check=False)
 
     # Start injecting 440 Hz tone into emulator microphone via gRPC
     injector = ToneInjector(GRPC_ADDR, freq_hz=440.0)
