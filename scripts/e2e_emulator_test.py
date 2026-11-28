@@ -31,6 +31,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import grpc
+import uiautomator2 as u2
 
 # Generated at CI runtime from $ANDROID_HOME/emulator/lib/emulator_controller.proto
 import emulator_controller_pb2 as ec_pb2
@@ -44,6 +45,16 @@ GRPC_ADDR = os.environ.get("EMULATOR_GRPC_ADDR", "localhost:8554")
 
 FIRST_RECORD_SECONDS = int(os.environ.get("E2E_FIRST_RECORD_SECONDS", "150"))
 POST_REBOOT_RECORD_SECONDS = int(os.environ.get("E2E_POST_REBOOT_RECORD_SECONDS", "65"))
+
+_u2_device = None
+
+
+def get_u2_device(reset: bool = False):
+    global _u2_device
+    if reset or _u2_device is None:
+        log("Connecting uiautomator2 to emulator...")
+        _u2_device = u2.connect()
+    return _u2_device
 
 
 def log(msg: str) -> None:
@@ -173,11 +184,14 @@ def wait_for_boot(timeout_sec: int = 300) -> None:
 
 def unlock_screen() -> None:
     log("Waking and unlocking screen...")
+    adb_shell("svc power stayon true", check=False)
     adb_shell("input keyevent KEYCODE_WAKEUP", check=False)
     adb_shell("wm dismiss-keyguard", check=False)
     adb_shell("input keyevent 82", check=False)
     adb_shell("input swipe 540 2000 540 500 200", check=False)
     adb_shell("settings put system screen_off_timeout 1800000", check=False)
+    adb_shell("settings put global hide_error_dialogs 1", check=False)
+    adb_shell("settings put secure anr_show_background 0", check=False)
     time.sleep(2)
 
 
@@ -198,14 +212,15 @@ def screencap(filename: str) -> Path:
 
 def dump_ui_xml() -> ET.Element:
     for attempt in range(5):
-        adb_shell("rm -f /sdcard/window_dump.xml", check=False)
-        res = adb("shell", "uiautomator", "dump", "/sdcard/window_dump.xml", check=False, timeout=20)
-        xml_text = adb_shell("cat /sdcard/window_dump.xml", check=False, timeout=20)
-        if xml_text and "<hierarchy" in xml_text:
-            return ET.fromstring(xml_text[xml_text.index("<hierarchy") :])
-        log(f"uiautomator dump attempt {attempt + 1} incomplete ({res.stdout.strip()} {res.stderr.strip()}); retrying...")
-        time.sleep(1.5)
-    raise RuntimeError("Failed to obtain valid UI hierarchy XML from uiautomator")
+        try:
+            d = get_u2_device(reset=(attempt > 0))
+            xml_text = d.dump_hierarchy(compressed=False)
+            if xml_text and "<hierarchy" in xml_text:
+                return ET.fromstring(xml_text[xml_text.index("<hierarchy") :])
+        except Exception as e:
+            log(f"uiautomator2 dump_hierarchy attempt {attempt + 1} error: {e}; retrying...")
+            time.sleep(1.5)
+    raise RuntimeError("Failed to obtain valid UI hierarchy XML from uiautomator2")
 
 
 def parse_bounds_center(bounds_str: str):
@@ -434,18 +449,23 @@ def main() -> None:
         time.sleep(5)
         assert_mic_fgs_running("initial launch")
 
-        # 2. Record for ~2.5 minutes (150s)
+        # 2. Record for ~2.5 minutes (150s) using real wall-clock time
         log(f"Recording initial audio clip for {FIRST_RECORD_SECONDS} seconds (440 Hz tone)...")
-        elapsed = 0
-        while elapsed < FIRST_RECORD_SECONDS:
-            step = min(30, FIRST_RECORD_SECONDS - elapsed)
-            time.sleep(step)
-            elapsed += step
-            # Keep screen awake and log progress
-            adb_shell("input keyevent KEYCODE_WAKEUP", check=False)
-            root = dump_ui_xml()
-            hist = find_node(root, resource_id=f"{PKG}:id/history_size")
-            log(f"Recording progress: {elapsed}/{FIRST_RECORD_SECONDS}s, history_size={hist.attrib.get('text') if hist is not None else 'N/A'!r}, gRPC packets={injector.packets_sent}")
+        rec_start = time.monotonic()
+        rec_deadline = rec_start + FIRST_RECORD_SECONDS
+        while True:
+            remaining = rec_deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(30.0, remaining))
+            elapsed = int(time.monotonic() - rec_start)
+            try:
+                root = dump_ui_xml()
+                hist = find_node(root, resource_id=f"{PKG}:id/history_size")
+                hist_text = hist.attrib.get("text") if hist is not None else "N/A"
+            except Exception as e:
+                hist_text = f"err:{e}"
+            log(f"Recording progress: {elapsed}/{FIRST_RECORD_SECONDS}s, history_size={hist_text!r}, gRPC packets={injector.packets_sent}")
 
         # Screenshot 1: Main screen (Echo enabled) matching fastlane/1.png
         screencap("1.png")
@@ -494,6 +514,8 @@ def main() -> None:
         wait_for_node(resource_id=f"{PKG}:id/listen_button", timeout=20)
 
         # 5. Switch tone to 880 Hz and genuinely reboot the emulator
+        global _u2_device
+        _u2_device = None
         injector.set_frequency(880.0)
         log("Rebooting emulator via `adb reboot`...")
         adb("reboot")

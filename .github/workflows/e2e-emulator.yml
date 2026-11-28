@@ -44,7 +44,7 @@ jobs:
 
       - name: Install gRPC tools and compile emulator_controller.proto
         run: |
-          pip install --quiet grpcio grpcio-tools
+          pip install --quiet grpcio grpcio-tools uiautomator2
           python3 -m grpc_tools.protoc \
             -I "$ANDROID_HOME/emulator/lib" \
             --python_out=scripts \
