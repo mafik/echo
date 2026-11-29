@@ -1,6 +1,6 @@
 Continuously record audio for retrieval at a later time.
 
-Unless saved, recordings are deleted on a rolling basis. Audio can be kept in RAM as compressed Opus (.ogg) for hours of rolling history or as uncompressed 48 kHz WAV.
+Unless saved, recordings are deleted on a rolling basis.
 
 <ul>
 <li>record harassment and bullying (even when you didn't anticipate them)</li>
