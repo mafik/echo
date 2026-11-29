@@ -45,3 +45,10 @@ Architecture
 **SaidItService** manages a high priority thread that records audio. The thread is a state machine that can be accessed by sending it tasks using Android's Handler (`audioHandler`).
 
 **AudioMemory** (thread-aware but not thread-safe) manages the in-memory ring buffer of audio chunks.
+
+Alternatives
+---
+
+* Check the forks: https://github.com/mafik/echo/forks
+* https://github.com/Myzel394/Alibi
+* https://github.com/infinity0/Circular-Recorder
