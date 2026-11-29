@@ -95,29 +95,47 @@
             android:layout_marginRight="20dp"
             android:layout_marginTop="10dp"
             android:gravity="center"
-            android:measureWithLargestChild="true"
             android:layout_marginBottom="10dp"
             android:orientation="horizontal">
 
             <Button
-                android:id="@+id/quality_8kHz"
-                android:textSize="23sp"
+                android:id="@+id/quality_low"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content" />
+                android:layout_height="wrap_content"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:textSize="12sp"
+                android:includeFontPadding="false"
+                android:textAllCaps="false"
+                android:lineSpacingExtra="1dp"
+                android:gravity="center" />
 
             <Button
-                android:id="@+id/quality_16kHz"
-                android:textSize="23sp"
+                android:id="@+id/quality_high"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
                 android:layout_marginLeft="10dp"
-                android:layout_marginRight="10dp" />
+                android:layout_marginRight="10dp"
+                android:textSize="12sp"
+                android:includeFontPadding="false"
+                android:textAllCaps="false"
+                android:lineSpacingExtra="1dp"
+                android:gravity="center"
+                android:background="@drawable/green_button" />
+
             <Button
-                android:id="@+id/quality_48kHz"
-                android:textSize="23sp"
+                android:id="@+id/quality_raw"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:background="@drawable/green_button" />
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:textSize="12sp"
+                android:includeFontPadding="false"
+                android:textAllCaps="false"
+                android:lineSpacingExtra="1dp"
+                android:gravity="center" />
         </LinearLayout>
 
         <TextView
@@ -127,6 +145,16 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/audio_quality_description"/>
+
+        <View
+            android:layout_marginLeft="50dp"
+            android:layout_marginRight="50dp"
+            android:layout_marginTop="20dp"
+            android:layout_marginBottom="20dp"
+            android:layout_width="match_parent"
+            android:layerType="software"
+            android:layout_height="7dp"
+            android:background="@drawable/dashed_line" />
 
         <!--
         <TextView
@@ -183,7 +211,6 @@
         -->
 
         <TextView
-            android:layout_marginTop="24dp"
             android:layout_marginBottom="5dp"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -225,9 +252,18 @@
             android:layout_height="wrap_content"
             android:text="@string/autostart_description_off"/>
 
+        <View
+            android:layout_marginLeft="50dp"
+            android:layout_marginRight="50dp"
+            android:layout_marginTop="20dp"
+            android:layout_marginBottom="20dp"
+            android:layout_width="match_parent"
+            android:layerType="software"
+            android:layout_height="7dp"
+            android:background="@drawable/dashed_line" />
+
         <TextView
             android:id="@+id/storage_folder_text"
-            android:layout_marginTop="24dp"
             android:layout_marginLeft="20dp"
             android:layout_marginRight="20dp"
             android:layout_width="match_parent"
@@ -239,7 +275,6 @@
             android:layout_marginLeft="20dp"
             android:layout_marginRight="20dp"
             android:layout_marginTop="10dp"
-            android:layout_marginBottom="10dp"
             android:gravity="center"
             android:orientation="horizontal">
 
@@ -261,15 +296,27 @@
                 android:src="@drawable/ic_action_edit" />
         </LinearLayout>
 
+        <View
+            android:layout_marginLeft="50dp"
+            android:layout_marginRight="50dp"
+            android:layout_marginTop="20dp"
+            android:layout_marginBottom="20dp"
+            android:layout_width="match_parent"
+            android:layerType="software"
+            android:layout_height="7dp"
+            android:background="@drawable/dashed_line" />
+
         <Button
             android:id="@+id/settings_return"
-            android:layout_marginTop="20dp"
-            android:layout_marginBottom="40dp"
             android:layout_gravity="center"
             android:text="@string/settings_return"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             style="@style/Button"/>
+
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="80dp" />
 
     </LinearLayout>
 

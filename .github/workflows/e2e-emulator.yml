@@ -51,6 +51,7 @@ jobs:
 
       - name: Install Python UI & gRPC audio dependencies
         run: |
+          command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
           pip install --quiet uiautomator2 grpcio grpcio-tools
           python3 -m grpc_tools.protoc \
             -I "$ANDROID_HOME/emulator/lib" \

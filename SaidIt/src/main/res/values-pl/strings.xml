@@ -31,6 +31,12 @@
         <item quantity="many">Aktualnie pamiętane jest ostatnie</item>
     </plurals>
 
+    <plurals name="hour">
+        <item quantity="one">%d godzina</item>
+        <item quantity="few">%d godziny</item>
+        <item quantity="many">%d godzin</item>
+    </plurals>
+
     <plurals name="minute">
         <item quantity="one">%d minuta</item>
         <item quantity="few">%d minuty</item>
@@ -114,8 +120,11 @@
     <string name="audio_memory_change">Możesz ją zmienić modyfikując:</string>
     <string name="option_a_used_ram">A) Wykorzystywaną pamięć RAM</string>
     <string name="option_b_audio_quality">B) Jakość dźwięku</string>
+    <string name="quality_low">NISKA</string>
+    <string name="quality_high">WYSOKA</string>
+    <string name="quality_raw">BEZ STRAT</string>
     <string name="used_ram_description">Echo oraz inne aplikacje wykorzystują pomięć telefonu do zapisywania swoich danych. Duże wykorzystanie pamięci może spowolnić pozostałe aplikacje.</string>
-    <string name="audio_quality_description">Jakość 8kHz wystarcza do zapisu ludzkiej mowy. Wyższe opcje pozwalają na znalezienie kompromisu między jakością nagrania, a zużyciem pamięci.</string>
+    <string name="audio_quality_description">Opus kompresuje dźwięk, aby pomieścić dłuższą historię kosztem niższej jakości i większego zużycia baterii. BEZ STRAT zapisuje nieskompresowany WAV przy minimalnym zużyciu baterii.</string>
     <string name="option_start_on_boot">Nagrywanie po restarcie jest obecnie:</string>
     <string name="autostart_off">Wyłączone</string>
     <string name="autostart_on">Włączone</string>
