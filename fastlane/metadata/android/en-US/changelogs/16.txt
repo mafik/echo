@@ -1,8 +1,8 @@
 <ul>
-<li>Real-time Opus (.ogg) compression (20/64 kbps) alongside uncompressed 48 kHz WAV</li>
-<li>Scoped Storage (Recordings/Echo or custom folder with .nomedia) - no All Files Access needed</li>
-<li>Removed intrusive notifications (mic indicator dot only on Android 13+)</li>
-<li>Optional automatic recording after reboot</li>
-<li>Instant saving with automatic filenames and rename button</li>
-<li>Fixed high memory preset to allocate full 90% of heap</li>
+<li>save audio as Opus (.ogg) files</li>
+<li>drop the "All Files Access" permission</li>
+<li>show much less notifications</li>
+<li>option to auto-start recording after a reboot</li>
+<li>automatic filenames when saving</li>
+<li>use 20% more memory in the max setting</li>
 </ul>
