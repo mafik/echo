@@ -677,6 +677,12 @@ def main() -> None:
         wait_for_node(resource_id=f"{PKG}:id/listen_button", timeout=20)
 
         # 5. Switch continuous tone to 880 Hz and gracefully reboot the emulator
+        # AOSP UriGrantsManagerService persists urigrants.xml on a 10-second delayed Handler message
+        # after takePersistableUriPermission(); wait 12s + sync so the persisted SAF grant flushes to disk.
+        log("Waiting 12s for Android UriGrantsManagerService to flush persisted SAF URI grants to disk...")
+        time.sleep(12)
+        adb_shell("sync", check=False)
+
         global _u2_device
         _u2_device = None
         pre_reboot_ops = adb_shell(f"appops get {PKG} SYSTEM_ALERT_WINDOW", check=False).strip()
