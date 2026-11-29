@@ -15,14 +15,14 @@ Download
 
 ### Echo stops recording! What do I do?
 
-There is a hundred things that can cause this. Normally it shouldn't happen because Echo runs as a foreground microphone service (which keeps it alive in the background without requiring a visible notification on Android 13+), but some overzealous battery optimizations may stop it anyway. Here is a few places to check:
+There is a hundred things that can cause this. Normally it shouldn't happen because Echo is displaying a notification that should keep it running at all times (notifications give apps special powers on Android), but some overzealous battery optimizations may stop it anyway. Here is a few places to check:
 
 * Settings > Apps > Find "Echo" > App battery usage > Enable "Always allow"
 * Settings > Apps > Find "Echo" > Disable "Manage app if unused"
 
 ### How to enable auto-start after reboot?
 
-Seems simple, right? Well... Not when you want to record audio. The story is that there was a point in time when Android apps could (& some did) record users without them being aware of it. Therefore Android made it *very hard* for random apps to start recording audio without user being aware. Normally that's fine - because if Echo is in the foreground app or running an active foreground microphone service - that counts as "user being aware". But after reboot it's not quite possible to start Echo automatically - except if we exploit a very specific nuance of how Android tracks "foreground" state. And this requires a rather unusual permission... The "Draw over other apps" allows Echo to open an invisible foreground window which then can start regular background recording. It's kind of a hack. And Android treats it as such.
+Seems simple, right? Well... Not when you want to record audio. The story is that there was a point in time when Android apps could (& some did) record users without them being aware of it. Therefore Android made it *very hard* for random apps to start recording audio without user being aware. Normally that's fine - because if Echo is in the foreground app and/or is showing a notification - that counts as "user being aware". But after reboot it's not quite possible to start Echo automatically - except if we exploit a very specific nuance of how Android tracks "foreground" state. And this requires a rather unusual permission... The "Draw over other apps" allows Echo to open an invisible foreground window which then can start the notification & regular recording. It's kind of a hack. And Android treats it as such.
 
 So here is what you got to do:
 
@@ -44,11 +44,7 @@ Architecture
 
 **SaidItService** manages a high priority thread that records audio. The thread is a state machine that can be accessed by sending it tasks using Android's Handler (`audioHandler`).
 
-**AudioMemory** manages the in-memory circular buffer of 256 KB audio chunks (supporting both uncompressed PCM and varint-framed Opus packets).
-
-**OpusStreamEncoder** & **OggOpusWriter** encode PCM audio to 20 ms Opus frames in real time and stream RFC 7845 `.ogg` files with 80 ms pre-roll.
-
-**RecordingStorage** handles saving, renaming, and opening recordings via MediaStore (`Recordings/Echo`, or `Music/Echo` on Android 11) and custom SAF folders.
+**AudioMemory** (thread-aware but not thread-safe) manages the in-memory ring buffer of audio chunks.
 
 Alternatives
 ---
