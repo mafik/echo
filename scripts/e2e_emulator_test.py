@@ -423,7 +423,7 @@ def select_saf_folder_in_picker(folder_chain) -> None:
             if leaf_in_list is not None:
                 cx, cy = parse_bounds_center(leaf_in_list.attrib["bounds"])
                 log(f"Entering folder {target_leaf!r} from dir_list at ({cx}, {cy})")
-                adb_shell(f"input tap {cx} {cy}")
+                get_u2_device().click(cx, cy)
                 time.sleep(1.5)
                 continue
 
@@ -432,7 +432,7 @@ def select_saf_folder_in_picker(folder_chain) -> None:
         if leaf_anywhere is not None and use_btn is not None:
             ux, uy = parse_bounds_center(use_btn.attrib["bounds"])
             log(f"Inside {target_leaf!r}; tapping 'Use this folder' at ({ux}, {uy})")
-            adb_shell(f"input tap {ux} {uy}")
+            get_u2_device().click(ux, uy)
             time.sleep(1.5)
             # Confirm the permission dialog ("ALLOW" / android:id/button1)
             tap_node(resource_id="android:id/button1", timeout=15)
@@ -447,7 +447,7 @@ def select_saf_folder_in_picker(folder_chain) -> None:
                 if seg_node is not None:
                     sx, sy = parse_bounds_center(seg_node.attrib["bounds"])
                     log(f"Navigating into intermediate folder {segment!r} from dir_list at ({sx}, {sy})")
-                    adb_shell(f"input tap {sx} {sy}")
+                    get_u2_device().click(sx, sy)
                     time.sleep(1.5)
                     navigated = True
                     break
@@ -459,7 +459,7 @@ def select_saf_folder_in_picker(folder_chain) -> None:
         if roots_btn is not None:
             rx, ry = parse_bounds_center(roots_btn.attrib["bounds"])
             log(f"Opening DocumentsUI roots drawer at ({rx}, {ry})")
-            adb_shell(f"input tap {rx} {ry}")
+            get_u2_device().click(rx, ry)
             time.sleep(1.5)
             drawer_root = dump_ui_xml()
             for candidate in ("sdk_gphone", "Android SDK", "Internal", "AOSP", "Pixel"):
@@ -467,7 +467,7 @@ def select_saf_folder_in_picker(folder_chain) -> None:
                 if storage_node is not None:
                     dx, dy = parse_bounds_center(storage_node.attrib["bounds"])
                     log(f"Selecting internal storage root {storage_node.attrib.get('text')!r} at ({dx}, {dy})")
-                    adb_shell(f"input tap {dx} {dy}")
+                    get_u2_device().click(dx, dy)
                     time.sleep(1.5)
                     break
             continue
