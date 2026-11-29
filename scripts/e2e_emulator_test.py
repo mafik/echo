@@ -309,7 +309,33 @@ def assert_mic_fgs_running(context_label: str) -> str:
     return dump
 
 
-def save_clip(clip_name: str, expected_dir: str, capture_dialog_screenshot: str = None) -> None:
+def verify_open_folder_button(button_id: str, expected_entry: str, return_node_id: str, screenshot_name: str) -> None:
+    log(f"Verifying open-folder button ({button_id}) opens file manager showing {expected_entry!r}...")
+    tap_node(resource_id=button_id, timeout=15)
+    time.sleep(2)
+    top_focus = adb_shell("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'", check=False)
+    log(f"Focused window after tapping {button_id}:\n{top_focus.strip()}")
+    if PKG in top_focus and "documentsui" not in top_focus.lower() and "files" not in top_focus.lower():
+        screencap(f"failed_{screenshot_name}")
+        raise AssertionError(f"File manager did not open after tapping {button_id}! Focus:\n{top_focus}")
+
+    wait_for_node(text_contains=expected_entry, timeout=20)
+    screencap(screenshot_name)
+    log(f"File manager opened and displayed {expected_entry!r} ({screenshot_name})!")
+
+    for _ in range(5):
+        adb_shell("input keyevent KEYCODE_BACK")
+        time.sleep(1.5)
+        try:
+            root = dump_ui_xml()
+            if find_node(root, resource_id=return_node_id) is not None:
+                return
+        except Exception:
+            pass
+    raise TimeoutError(f"Failed to return to {return_node_id} after opening folder")
+
+
+def save_clip(clip_name: str, expected_dir: str, capture_dialog_screenshot: str = None, verify_open_folder_screenshot: str = None) -> None:
     log(f"Dumping clip with automatic filename, then renaming to '{clip_name}.wav' (expected dir: {expected_dir})...")
     tap_node(resource_id=f"{PKG}:id/record_last_max")
 
@@ -346,6 +372,14 @@ def save_clip(clip_name: str, expected_dir: str, capture_dialog_screenshot: str 
     if capture_dialog_screenshot:
         time.sleep(0.5)
         screencap(capture_dialog_screenshot)
+
+    if verify_open_folder_screenshot:
+        verify_open_folder_button(
+            button_id=f"{PKG}:id/recording_done_open_dir",
+            expected_entry=expected_name,
+            return_node_id=f"{PKG}:id/recording_done_filename",
+            screenshot_name=verify_open_folder_screenshot,
+        )
 
     for _ in range(5):
         adb_shell("input keyevent KEYCODE_BACK")
@@ -659,6 +693,14 @@ def main() -> None:
         # Screenshot 3: SettingsActivity matching fastlane/3.png (showing autostart + storage folder section)
         screencap("3.png")
 
+        # Verify "Open folder" icon button works in MediaStore mode (opens Recordings/Echo showing Biology 101.wav)
+        verify_open_folder_button(
+            button_id=f"{PKG}:id/storage_open_folder",
+            expected_entry="Biology 101.wav",
+            return_node_id=f"{PKG}:id/storage_folder_text",
+            screenshot_name="open_folder_mediastore.png",
+        )
+
         # Exercise SAF folder picker: pre-create EchoCustom inside Recordings/Echo, pick it via DocumentsUI
         adb_shell(f"mkdir -p '{saf_disk_dir}'")
         log("Tapping storage_change_folder icon button to open SAF folder picker...")
@@ -757,7 +799,7 @@ def main() -> None:
         hist = find_node(root, resource_id=f"{PKG}:id/history_size")
         log(f"Post-reboot history_size immediately after opening UI: {hist.attrib.get('text') if hist is not None else 'N/A'!r}")
 
-        save_clip("restarted", expected_dir=saf_rel_dir)
+        save_clip("restarted", expected_dir=saf_rel_dir, verify_open_folder_screenshot="open_folder_saf.png")
         verify_long_press_recording_no_progress_dialog(cleanup_dir=saf_disk_dir)
 
         # 7. Disable listening and capture Screenshot 4 (Echo disabled) matching fastlane/4.png

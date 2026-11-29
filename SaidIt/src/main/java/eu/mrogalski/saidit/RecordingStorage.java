@@ -1,5 +1,6 @@
 package eu.mrogalski.saidit;
 
+import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ContentResolver;
 import android.content.ContentUris;
@@ -20,6 +21,7 @@ import android.util.Log;
 import android.webkit.MimeTypeMap;
 import android.widget.Toast;
 
+import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.HashSet;
@@ -121,9 +123,19 @@ public final class RecordingStorage {
     }
 
     public static Uri getDefaultFolderDocumentUri() {
-        return DocumentsContract.buildDocumentUri(
-                EXTERNAL_STORAGE_AUTHORITY,
-                "primary:" + getDefaultRelativePath());
+        String relativePath = getDefaultRelativePath();
+        File targetDir = new File(Environment.getExternalStorageDirectory(), relativePath);
+        if (targetDir.isDirectory()) {
+            return DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "primary:" + relativePath);
+        }
+        String parentPath = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+                ? Environment.DIRECTORY_RECORDINGS
+                : Environment.DIRECTORY_MUSIC;
+        File parentDir = new File(Environment.getExternalStorageDirectory(), parentPath);
+        if (parentDir.isDirectory()) {
+            return DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "primary:" + parentPath);
+        }
+        return DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "primary:" + relativePath);
     }
 
     public static Uri getCustomTreeUri(Context context) {
@@ -557,23 +569,51 @@ public final class RecordingStorage {
             Toast.makeText(context, R.string.cannot_open_folder, Toast.LENGTH_SHORT).show();
             return;
         }
-        Intent intent = new Intent(Intent.ACTION_VIEW);
-        intent.setDataAndType(folderUri, DocumentsContract.Document.MIME_TYPE_DIR);
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            context.startActivity(intent);
+        boolean isTreeUri = DocumentsContract.isTreeUri(folderUri);
+
+        // Only attach FLAG_GRANT_READ_URI_PERMISSION when Echo holds a SAF tree grant;
+        // on MediaStore-mode ExternalStorageProvider URIs Echo holds no URI grant, so
+        // passing that flag causes ActivityManager to throw SecurityException before
+        // launching DocumentsUI (which already has MANAGE_DOCUMENTS).
+        if (isTreeUri && tryStartFolderView(context, folderUri, DocumentsContract.Document.MIME_TYPE_DIR, true)) {
             return;
-        } catch (ActivityNotFoundException | SecurityException e) {
-            Log.w(TAG, "Failed to open folder with directory MIME type for " + folderUri, e);
+        }
+        if (tryStartFolderView(context, folderUri, DocumentsContract.Document.MIME_TYPE_DIR, false)) {
+            return;
+        }
+        if (isTreeUri && tryStartFolderView(context, folderUri, null, true)) {
+            return;
+        }
+        if (tryStartFolderView(context, folderUri, null, false)) {
+            return;
+        }
+        Uri rootUri = DocumentsContract.buildRootUri(EXTERNAL_STORAGE_AUTHORITY, "primary");
+        if (tryStartFolderView(context, rootUri, DocumentsContract.Root.MIME_TYPE_ITEM, false)) {
+            return;
         }
 
-        Intent fallback = new Intent(Intent.ACTION_VIEW, folderUri);
-        fallback.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        Toast.makeText(context, R.string.cannot_open_folder, Toast.LENGTH_SHORT).show();
+    }
+
+    private static boolean tryStartFolderView(Context context, Uri uri, String mimeType, boolean grantRead) {
+        Intent intent = new Intent(Intent.ACTION_VIEW);
+        if (mimeType != null) {
+            intent.setDataAndType(uri, mimeType);
+        } else {
+            intent.setData(uri);
+        }
+        if (grantRead) {
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        }
+        if (!(context instanceof Activity)) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
         try {
-            context.startActivity(fallback);
+            context.startActivity(intent);
+            return true;
         } catch (ActivityNotFoundException | SecurityException e) {
-            Log.w(TAG, "Failed to open folder with fallback intent for " + folderUri, e);
-            Toast.makeText(context, R.string.cannot_open_folder, Toast.LENGTH_SHORT).show();
+            Log.w(TAG, "Failed to open folder uri=" + uri + " mime=" + mimeType + " grantRead=" + grantRead, e);
+            return false;
         }
     }
 }
