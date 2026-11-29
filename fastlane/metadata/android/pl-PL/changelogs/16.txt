@@ -1,0 +1,8 @@
+<ul>
+<li>Kompresja Opus (.ogg) w czasie rzeczywistym (20/64 kbps) oraz WAV 48 kHz</li>
+<li>Zapis przez Scoped Storage (Recordings/Echo lub własny folder z .nomedia) bez pełnego dostępu do plików</li>
+<li>Usunięte natarczywe powiadomienia (Android 13+: tylko kropka mikrofonu)</li>
+<li>Opcjonalne nagrywanie po restarcie telefonu</li>
+<li>Natychmiastowy zapis z automatyczną nazwą i edycją nazwy</li>
+<li>Poprawiona alokacja 90% pamięci w trybie wysokiego RAM-u</li>
+</ul>
