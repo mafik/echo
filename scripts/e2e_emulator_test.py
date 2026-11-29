@@ -347,8 +347,15 @@ def save_clip(clip_name: str, expected_dir: str, capture_dialog_screenshot: str 
         time.sleep(0.5)
         screencap(capture_dialog_screenshot)
 
-    adb_shell("input keyevent KEYCODE_BACK")
-    time.sleep(1)
+    for _ in range(5):
+        adb_shell("input keyevent KEYCODE_BACK")
+        time.sleep(1)
+        try:
+            root = dump_ui_xml()
+            if find_node(root, resource_id=f"{PKG}:id/recording_done_filename") is None:
+                break
+        except Exception:
+            pass
 
 
 def find_node_by_id_suffix(root: ET.Element, id_suffix: str):
