@@ -29,6 +29,11 @@
         <item quantity="other">Memory holds the most recent</item>
     </plurals>
 
+    <plurals name="hour">
+        <item quantity="one">%d hour</item>
+        <item quantity="other">%d hours</item>
+    </plurals>
+
     <plurals name="minute">
         <item quantity="one">%d minute</item>
         <item quantity="other">%d minutes</item>
@@ -111,8 +116,11 @@
     <string name="audio_memory_change">You can change it by tweaking:</string>
     <string name="option_a_used_ram">A) System memory in use</string>
     <string name="option_b_audio_quality">B) Sound quality</string>
+    <string name="quality_low">LOW</string>
+    <string name="quality_high">HIGH</string>
+    <string name="quality_raw">RAW</string>
     <string name="used_ram_description">Echo and other apps use system memory to keep their data. Large system memory consumption may slow other apps.</string>
-    <string name="audio_quality_description">Quality of 8kHz is enough to recognize human speech. Higher options offer different tradeoffs between quality and memory consumption.</string>
+    <string name="audio_quality_description">Opus compresses audio in memory to hold hours of history using slightly more CPU. RAW saves uncompressed WAV with minimal battery use.</string>
     <string name="option_start_on_boot">Recording after restart is currently:</string>
     <string name="autostart_off">Disabled</string>
     <string name="autostart_on">Enabled</string>

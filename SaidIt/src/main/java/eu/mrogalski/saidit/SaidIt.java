@@ -6,6 +6,7 @@ public class SaidIt {
     static final String AUDIO_MEMORY_ENABLED_KEY = "audio_memory_enabled";
     static final String AUDIO_MEMORY_SIZE_KEY = "audio_memory_size";
     static final String SAMPLE_RATE_KEY = "sample_rate";
+    static final String AUDIO_PRESET_KEY = "audio_preset";
     static final String AUTO_START_ON_BOOT_KEY = "auto_start_on_boot";
     static final String STORAGE_TREE_URI_KEY = "storage_tree_uri";
     static final String SKU = "unlimited_history";

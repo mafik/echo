@@ -32,6 +32,7 @@ public class RecordingDoneDialog extends ThemedDialog {
     private static final String KEY_FOLDER_URI = "folder_uri";
     private static final String KEY_SIZE_BYTES = "size_bytes";
     private static final String KEY_IS_SAF = "is_saf";
+    private static final String KEY_MIME_TYPE = "mime_type";
 
     private RecordingStorage.SavedRecording recording;
     private float runtime;
@@ -50,6 +51,7 @@ public class RecordingDoneDialog extends ThemedDialog {
             }
             outState.putLong(KEY_SIZE_BYTES, recording.sizeBytes);
             outState.putBoolean(KEY_IS_SAF, recording.isSaf);
+            outState.putString(KEY_MIME_TYPE, recording.mimeType);
         }
     }
 
@@ -65,7 +67,8 @@ public class RecordingDoneDialog extends ThemedDialog {
                 Uri folderUri = (folderUriStr != null) ? Uri.parse(folderUriStr) : null;
                 long sizeBytes = savedInstanceState.getLong(KEY_SIZE_BYTES, 0L);
                 boolean isSaf = savedInstanceState.getBoolean(KEY_IS_SAF, false);
-                recording = new RecordingStorage.SavedRecording(uri, displayName, displayDirectory, folderUri, sizeBytes, isSaf);
+                String mimeType = savedInstanceState.getString(KEY_MIME_TYPE, null);
+                recording = new RecordingStorage.SavedRecording(uri, displayName, displayDirectory, folderUri, sizeBytes, isSaf, mimeType);
             }
             if (savedInstanceState.containsKey(KEY_RUNTIME)) {
                 runtime = savedInstanceState.getFloat(KEY_RUNTIME);
@@ -117,7 +120,7 @@ public class RecordingDoneDialog extends ThemedDialog {
                 Intent shareIntent = new Intent(Intent.ACTION_SEND);
                 shareIntent.putExtra(Intent.EXTRA_STREAM, recording.uri);
                 String mimeType = activity.getContentResolver().getType(recording.uri);
-                shareIntent.setType(mimeType != null ? mimeType : RecordingStorage.getWavMimeType());
+                shareIntent.setType(mimeType != null ? mimeType : recording.mimeType);
                 shareIntent.setClipData(ClipData.newRawUri(recording.displayName, recording.uri));
                 shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 try {
@@ -151,8 +154,9 @@ public class RecordingDoneDialog extends ThemedDialog {
         final EditText fileNameInput = dialogView.findViewById(R.id.recording_name);
 
         String currentName = recording.displayName;
-        String baseName = currentName.toLowerCase(Locale.US).endsWith(".wav")
-                ? currentName.substring(0, currentName.length() - 4)
+        String ext = recording.getExtension();
+        String baseName = currentName.toLowerCase(Locale.US).endsWith(ext)
+                ? currentName.substring(0, currentName.length() - ext.length())
                 : currentName;
         fileNameInput.setText(baseName);
         fileNameInput.setSelection(0, baseName.length());
@@ -175,8 +179,9 @@ public class RecordingDoneDialog extends ThemedDialog {
             Toast.makeText(activity, R.string.enter_file_name, Toast.LENGTH_SHORT).show();
             return;
         }
-        if (trimmed.toLowerCase(Locale.US).endsWith(".wav")) {
-            trimmed = trimmed.substring(0, trimmed.length() - 4).trim();
+        String ext = recording.getExtension();
+        if (trimmed.toLowerCase(Locale.US).endsWith(ext)) {
+            trimmed = trimmed.substring(0, trimmed.length() - ext.length()).trim();
         }
         if (trimmed.isEmpty() || trimmed.contains("/") || trimmed.contains("\\") || trimmed.contains("\0")
                 || trimmed.equals(".") || trimmed.equals("..")) {

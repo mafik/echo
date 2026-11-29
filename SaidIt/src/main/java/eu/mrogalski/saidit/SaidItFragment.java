@@ -445,7 +445,7 @@ public class SaidItFragment extends Fragment {
 
     static Notification buildNotificationForFile(Context context, RecordingStorage.SavedRecording recording) {
         Intent intent = new Intent(Intent.ACTION_VIEW);
-        intent.setDataAndType(recording.uri, "audio/wav");
+        intent.setDataAndType(recording.uri, recording.mimeType);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); // Grant read permission to the receiving app
 
         PendingIntent pendingIntent = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE);

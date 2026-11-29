@@ -95,29 +95,38 @@
             android:layout_marginRight="20dp"
             android:layout_marginTop="10dp"
             android:gravity="center"
-            android:measureWithLargestChild="true"
             android:layout_marginBottom="10dp"
             android:orientation="horizontal">
 
             <Button
-                android:id="@+id/quality_8kHz"
-                android:textSize="23sp"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content" />
+                android:id="@+id/quality_low"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textAllCaps="false"
+                android:lineSpacingExtra="1dp"
+                android:gravity="center" />
 
             <Button
-                android:id="@+id/quality_16kHz"
-                android:textSize="23sp"
-                android:layout_width="wrap_content"
+                android:id="@+id/quality_high"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginLeft="10dp"
-                android:layout_marginRight="10dp" />
-            <Button
-                android:id="@+id/quality_48kHz"
-                android:textSize="23sp"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginLeft="8dp"
+                android:layout_marginRight="8dp"
+                android:textAllCaps="false"
+                android:lineSpacingExtra="1dp"
+                android:gravity="center"
                 android:background="@drawable/green_button" />
+
+            <Button
+                android:id="@+id/quality_raw"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textAllCaps="false"
+                android:lineSpacingExtra="1dp"
+                android:gravity="center" />
         </LinearLayout>
 
         <TextView

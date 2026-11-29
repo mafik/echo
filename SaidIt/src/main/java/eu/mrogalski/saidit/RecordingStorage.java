@@ -51,15 +51,23 @@ public final class RecordingStorage {
         public final Uri folderUri;
         public final long sizeBytes;
         public final boolean isSaf;
+        public final String mimeType;
 
         public SavedRecording(Uri uri, String displayName, String displayDirectory,
-                              Uri folderUri, long sizeBytes, boolean isSaf) {
+                              Uri folderUri, long sizeBytes, boolean isSaf, String mimeType) {
             this.uri = uri;
             this.displayName = displayName;
             this.displayDirectory = displayDirectory;
             this.folderUri = folderUri;
             this.sizeBytes = sizeBytes;
             this.isSaf = isSaf;
+            this.mimeType = (mimeType != null && !mimeType.isEmpty())
+                    ? mimeType
+                    : guessAudioMimeTypeFromName(displayName);
+        }
+
+        public String getExtension() {
+            return extractExtension(displayName);
         }
     }
 
@@ -70,15 +78,17 @@ public final class RecordingStorage {
         public final Uri folderUri;
         public final boolean isSaf;
         public final String requestedName;
+        public final String mimeType;
 
         PendingRecording(Uri uri, ParcelFileDescriptor pfd, String displayDirectory,
-                         Uri folderUri, boolean isSaf, String requestedName) {
+                         Uri folderUri, boolean isSaf, String requestedName, String mimeType) {
             this.uri = uri;
             this.pfd = pfd;
             this.displayDirectory = displayDirectory;
             this.folderUri = folderUri;
             this.isSaf = isSaf;
             this.requestedName = requestedName;
+            this.mimeType = mimeType;
         }
     }
 
@@ -113,6 +123,32 @@ public final class RecordingStorage {
     public static String getWavMimeType() {
         String mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension("wav");
         return (mime != null && !mime.isEmpty()) ? mime : "audio/wav";
+    }
+
+    public static String getSafMimeTypeForExtension(String extension, String fallbackAudioMime) {
+        String ext = extension.startsWith(".") ? extension.substring(1) : extension;
+        String mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext.toLowerCase(Locale.US));
+        return (mime != null && !mime.isEmpty()) ? mime : fallbackAudioMime;
+    }
+
+    public static String extractExtension(String displayName) {
+        if (displayName != null) {
+            String lower = displayName.toLowerCase(Locale.US);
+            if (lower.endsWith(".ogg")) {
+                return ".ogg";
+            }
+            if (lower.endsWith(".wav")) {
+                return ".wav";
+            }
+        }
+        return ".wav";
+    }
+
+    public static String guessAudioMimeTypeFromName(String displayName) {
+        if (".ogg".equals(extractExtension(displayName))) {
+            return "audio/ogg";
+        }
+        return getWavMimeType();
     }
 
     public static String getDefaultRelativePath() {
@@ -241,13 +277,13 @@ public final class RecordingStorage {
         }
     }
 
-    public static PendingRecording createPendingRecording(Context context, String rawBaseName) throws IOException {
+    public static PendingRecording createPendingRecording(Context context, String rawBaseName, String extension, String audioMimeType) throws IOException {
         String baseName = sanitizeBaseName(rawBaseName);
         Uri treeUri = getCustomTreeUri(context);
         if (treeUri != null) {
-            return createSafPendingRecording(context, treeUri, baseName);
+            return createSafPendingRecording(context, treeUri, baseName, extension, audioMimeType);
         }
-        return createMediaStorePendingRecording(context, baseName);
+        return createMediaStorePendingRecording(context, baseName, extension, audioMimeType);
     }
 
     private static String sanitizeBaseName(String rawBaseName) {
@@ -259,11 +295,11 @@ public final class RecordingStorage {
         return sanitized;
     }
 
-    private static String pickUniqueWavName(String baseName, Set<String> existingLowerNames) {
-        String candidate = baseName + ".wav";
+    private static String pickUniqueFileName(String baseName, String extension, Set<String> existingLowerNames) {
+        String candidate = baseName + extension;
         int suffix = 2;
         while (existingLowerNames.contains(candidate.toLowerCase(Locale.US))) {
-            candidate = baseName + " (" + suffix + ").wav";
+            candidate = baseName + " (" + suffix + ")" + extension;
             suffix++;
         }
         return candidate;
@@ -291,18 +327,20 @@ public final class RecordingStorage {
         return names;
     }
 
-    private static PendingRecording createSafPendingRecording(Context context, Uri treeUri, String baseName) throws IOException {
+    private static PendingRecording createSafPendingRecording(
+            Context context, Uri treeUri, String baseName, String extension, String audioMimeType) throws IOException {
         ContentResolver resolver = context.getContentResolver();
         ensureNomediaInSafTree(context, treeUri);
 
         String treeDocId = DocumentsContract.getTreeDocumentId(treeUri);
         Set<String> existingNames = querySafChildDisplayNames(resolver, treeUri, treeDocId);
-        String fileName = pickUniqueWavName(baseName, existingNames);
+        String fileName = pickUniqueFileName(baseName, extension, existingNames);
 
         Uri parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId);
         Uri docUri;
+        String safMime = getSafMimeTypeForExtension(extension, audioMimeType);
         try {
-            docUri = DocumentsContract.createDocument(resolver, parentDocUri, getWavMimeType(), fileName);
+            docUri = DocumentsContract.createDocument(resolver, parentDocUri, safMime, fileName);
         } catch (SecurityException | IllegalArgumentException | FileNotFoundException e) {
             throw new IOException("Failed to create SAF document " + fileName + " in " + parentDocUri, e);
         }
@@ -328,7 +366,8 @@ public final class RecordingStorage {
                 formatTreeUriForDisplay(treeUri),
                 parentDocUri,
                 true,
-                fileName);
+                fileName,
+                audioMimeType);
     }
 
     private static Set<String> queryMediaStoreDisplayNames(ContentResolver resolver, String relativePath, long excludeId) {
@@ -364,15 +403,16 @@ public final class RecordingStorage {
         return names;
     }
 
-    private static PendingRecording createMediaStorePendingRecording(Context context, String baseName) throws IOException {
+    private static PendingRecording createMediaStorePendingRecording(
+            Context context, String baseName, String extension, String audioMimeType) throws IOException {
         ContentResolver resolver = context.getContentResolver();
         String relativePath = getDefaultRelativePath();
         Set<String> existingNames = queryMediaStoreDisplayNames(resolver, relativePath, -1L);
-        String fileName = pickUniqueWavName(baseName, existingNames);
+        String fileName = pickUniqueFileName(baseName, extension, existingNames);
 
         ContentValues values = new ContentValues();
         values.put(MediaStore.Audio.Media.DISPLAY_NAME, fileName);
-        values.put(MediaStore.Audio.Media.MIME_TYPE, getWavMimeType());
+        values.put(MediaStore.Audio.Media.MIME_TYPE, audioMimeType);
         values.put(MediaStore.Audio.Media.RELATIVE_PATH, relativePath);
         values.put(MediaStore.Audio.Media.IS_MUSIC, 0);
         values.put(MediaStore.Audio.Media.IS_PENDING, 1);
@@ -405,7 +445,8 @@ public final class RecordingStorage {
                 relativePath,
                 getDefaultFolderDocumentUri(),
                 false,
-                fileName);
+                fileName,
+                audioMimeType);
     }
 
     public static SavedRecording finalizeRecording(Context context, PendingRecording pending, long fallbackSizeBytes) {
@@ -426,7 +467,8 @@ public final class RecordingStorage {
                 pending.displayDirectory,
                 pending.folderUri,
                 fallbackSizeBytes,
-                pending.isSaf);
+                pending.isSaf,
+                pending.mimeType);
     }
 
     public static void deletePendingRecording(Context context, PendingRecording pending) {
@@ -470,7 +512,8 @@ public final class RecordingStorage {
             String displayDirectory,
             Uri folderUri,
             long fallbackSizeBytes,
-            boolean isSaf) {
+            boolean isSaf,
+            String mimeType) {
         String name = fallbackName;
         long size = fallbackSizeBytes;
         String[] projection = { OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE };
@@ -491,11 +534,11 @@ public final class RecordingStorage {
         } catch (Exception e) {
             Log.w(TAG, "Failed to query metadata for " + uri, e);
         }
-        return new SavedRecording(uri, name, displayDirectory, folderUri, size, isSaf);
+        return new SavedRecording(uri, name, displayDirectory, folderUri, size, isSaf, mimeType);
     }
 
     public static RenameResult renameRecording(Context context, SavedRecording recording, String cleanBaseName) {
-        String targetName = cleanBaseName + ".wav";
+        String targetName = cleanBaseName + recording.getExtension();
         if (targetName.equals(recording.displayName)) {
             return RenameResult.success(recording);
         }
@@ -527,7 +570,8 @@ public final class RecordingStorage {
                     recording.displayDirectory,
                     recording.folderUri,
                     recording.sizeBytes,
-                    true);
+                    true,
+                    recording.mimeType);
             return RenameResult.success(updated);
         } catch (Exception e) {
             Log.e(TAG, "Failed to rename SAF recording " + recording.uri + " to " + targetName, e);
@@ -556,7 +600,8 @@ public final class RecordingStorage {
                     recording.displayDirectory,
                     recording.folderUri,
                     recording.sizeBytes,
-                    false);
+                    false,
+                    recording.mimeType);
             return RenameResult.success(updated);
         } catch (Exception e) {
             Log.e(TAG, "Failed to rename MediaStore recording " + recording.uri + " to " + targetName, e);

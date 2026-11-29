@@ -21,6 +21,7 @@ import android.os.IBinder;
 import android.provider.Settings;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
+import android.text.style.AbsoluteSizeSpan;
 import android.text.style.TypefaceSpan;
 import android.util.Log;
 import android.view.View;
@@ -43,6 +44,7 @@ public class SettingsActivity extends Activity {
     private final AutostartOnClickListener autostartClickListener = new AutostartOnClickListener();
 
     private Typeface robotoCondensedBold;
+    private Typeface robotoCondensedRegular;
 
     final WorkingDialog dialog = new WorkingDialog();
 
@@ -85,34 +87,100 @@ public class SettingsActivity extends Activity {
 
     final TimeFormat.Result timeFormatResult = new TimeFormat.Result();
 
+    private long getEffectiveMemoryBytes() {
+        long mem = (service != null) ? service.getMemorySize() : 0L;
+        if (mem <= 0L) {
+            mem = getSharedPreferences(SaidIt.PACKAGE_NAME, MODE_PRIVATE)
+                    .getLong(SaidIt.AUDIO_MEMORY_SIZE_KEY, Runtime.getRuntime().maxMemory() / 4);
+        }
+        return mem;
+    }
+
     private void syncUI() {
+        if (service == null) {
+            return;
+        }
         final long maxMemory = Runtime.getRuntime().maxMemory();
         System.out.println("maxMemory = " + maxMemory);
         System.out.println("totalMemory = " + Runtime.getRuntime().totalMemory());
 
         ((Button) findViewById(R.id.memory_low)).setText(StringFormat.shortFileSize(maxMemory / 4));
         ((Button) findViewById(R.id.memory_medium)).setText(StringFormat.shortFileSize(maxMemory / 2));
-//        ((Button) findViewById(R.id.memory_high)).setText(StringFormat.shortFileSize(maxMemory * 3 / 4));
         ((Button) findViewById(R.id.memory_high)).setText(StringFormat.shortFileSize((long) (maxMemory * 0.90)));
 
+        long effectiveMemory = getEffectiveMemoryBytes();
+        TimeFormat.naturalLanguage(getResources(), service.getBytesToSeconds() * effectiveMemory, timeFormatResult);
+        ((TextView) findViewById(R.id.history_limit)).setText(timeFormatResult.text);
 
-        TimeFormat.naturalLanguage(getResources(), service.getBytesToSeconds() * service.getMemorySize(), timeFormatResult);
-        ((TextView)findViewById(R.id.history_limit)).setText(timeFormatResult.text);
-
+        updateQualityButtons(effectiveMemory);
         highlightButtons();
+    }
+
+    private void updateQualityButtons(long memoryBytes) {
+        int lowRate = AudioPreset.OPUS_16K.resolveSampleRate();
+        int highRate = AudioPreset.OPUS_64K.resolveSampleRate();
+        int rawRate = AudioPreset.WAV_48K.resolveSampleRate();
+
+        String lowDur = TimeFormat.shortDuration(memoryBytes / AudioPreset.OPUS_16K.estimatedBytesPerSecond(lowRate));
+        String highDur = TimeFormat.shortDuration(memoryBytes / AudioPreset.OPUS_64K.estimatedBytesPerSecond(highRate));
+        String rawDur = TimeFormat.shortDuration(memoryBytes / AudioPreset.WAV_48K.estimatedBytesPerSecond(rawRate));
+
+        String rawTop = (rawRate == 44100) ? "WAV 44.1 kHz" : "WAV 48 kHz";
+
+        ((Button) findViewById(R.id.quality_low)).setText(
+                formatQualityButtonText("OPUS 16 kbps", getString(R.string.quality_low), lowDur));
+        ((Button) findViewById(R.id.quality_high)).setText(
+                formatQualityButtonText("OPUS 64 kbps", getString(R.string.quality_high), highDur));
+        ((Button) findViewById(R.id.quality_raw)).setText(
+                formatQualityButtonText(rawTop, getString(R.string.quality_raw), rawDur));
+    }
+
+    private CharSequence formatQualityButtonText(String topLine, String middleLine, String bottomLine) {
+        SpannableStringBuilder ssb = new SpannableStringBuilder();
+        int topStart = 0;
+        ssb.append(topLine);
+        ssb.setSpan(new AbsoluteSizeSpan(11, true), topStart, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (robotoCondensedRegular != null) {
+            ssb.setSpan(new TypefaceSpan(robotoCondensedRegular), topStart, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+
+        ssb.append('\n');
+        int midStart = ssb.length();
+        ssb.append(middleLine);
+        ssb.setSpan(new AbsoluteSizeSpan(19, true), midStart, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (robotoCondensedBold != null) {
+            ssb.setSpan(new TypefaceSpan(robotoCondensedBold), midStart, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+
+        ssb.append('\n');
+        int botStart = ssb.length();
+        ssb.append(bottomLine);
+        ssb.setSpan(new AbsoluteSizeSpan(12, true), botStart, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (robotoCondensedRegular != null) {
+            ssb.setSpan(new TypefaceSpan(robotoCondensedRegular), botStart, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return ssb;
     }
 
     void highlightButtons() {
         final long maxMemory = Runtime.getRuntime().maxMemory();
 
-        int button = (int)(service.getMemorySize() / (maxMemory / 4)); // 1 - memory_low; 2 - memory_medium; 3 - memory_high
+        int button = (int) (getEffectiveMemoryBytes() / (maxMemory / 4)); // 1 - memory_low; 2 - memory_medium; 3 - memory_high
         highlightButton(R.id.memory_low, R.id.memory_medium, R.id.memory_high, button);
 
-        int samplingRate = service.getSamplingRate();
-        if(samplingRate >= 44100) button = 3;
-        else if(samplingRate >= 16000) button = 2;
-        else button = 1;
-        highlightButton(R.id.quality_8kHz, R.id.quality_16kHz, R.id.quality_48kHz, button);
+        AudioPreset preset = (service != null) ? service.getAudioPreset() : AudioPreset.DEFAULT;
+        int qualityIndex;
+        if (preset == AudioPreset.OPUS_16K) qualityIndex = 1;
+        else if (preset == AudioPreset.OPUS_64K) qualityIndex = 2;
+        else qualityIndex = 3;
+        highlightButton(R.id.quality_low, R.id.quality_high, R.id.quality_raw, qualityIndex);
+
+        final float density = getResources().getDisplayMetrics().density;
+        int hPad = Math.round(6 * density);
+        int vPad = Math.round(8 * density);
+        findViewById(R.id.quality_low).setPadding(hPad, vPad, hPad, vPad);
+        findViewById(R.id.quality_high).setPadding(hPad, vPad, hPad, vPad);
+        findViewById(R.id.quality_raw).setPadding(hPad, vPad, hPad, vPad);
     }
 
     private void highlightButton(int button1, int button2, int button3, int i) {
@@ -177,10 +245,8 @@ public class SettingsActivity extends Activity {
         final AssetManager assets = getAssets();
         final Resources resources = getResources();
 
-        final float density = resources.getDisplayMetrics().density;
-
-        robotoCondensedBold = Typeface.createFromAsset(assets,"RobotoCondensedBold.ttf");
-        final Typeface robotoCondensedRegular = Typeface.createFromAsset(assets, "RobotoCondensed-Regular.ttf");
+        robotoCondensedBold = Typeface.createFromAsset(assets, "RobotoCondensedBold.ttf");
+        robotoCondensedRegular = Typeface.createFromAsset(assets, "RobotoCondensed-Regular.ttf");
 
         final ViewGroup root = (ViewGroup) getLayoutInflater().inflate(R.layout.activity_settings, null);
         Views.search(root, new Views.SearchViewCallback() {
@@ -228,9 +294,9 @@ public class SettingsActivity extends Activity {
         root.findViewById(R.id.memory_medium).setOnClickListener(memoryClickListener);
         root.findViewById(R.id.memory_high).setOnClickListener(memoryClickListener);
 
-        initSampleRateButton(root, R.id.quality_8kHz, 8000, 11025);
-        initSampleRateButton(root, R.id.quality_16kHz, 16000, 22050);
-        initSampleRateButton(root, R.id.quality_48kHz, 48000, 44100);
+        initQualityButton(root, R.id.quality_low, AudioPreset.OPUS_16K);
+        initQualityButton(root, R.id.quality_high, AudioPreset.OPUS_64K);
+        initQualityButton(root, R.id.quality_raw, AudioPreset.WAV_48K);
 
         root.findViewById(R.id.autostart_off).setOnClickListener(autostartClickListener);
         root.findViewById(R.id.autostart_on).setOnClickListener(autostartClickListener);
@@ -261,6 +327,7 @@ public class SettingsActivity extends Activity {
         dialog.setDescriptionStringId(R.string.work_preparing_memory);
 
         setContentView(myFrameLayout);
+        updateQualityButtons(getEffectiveMemoryBytes());
         syncAutostartUI();
         syncStorageUI();
     }
@@ -284,28 +351,16 @@ public class SettingsActivity extends Activity {
         }
     }
 
-    private void initSampleRateButton(ViewGroup layout, int buttonId, int primarySampleRate, int secondarySampleRate) {
+    private void initQualityButton(ViewGroup layout, int buttonId, AudioPreset preset) {
         Button button = (Button) layout.findViewById(buttonId);
         button.setOnClickListener(qualityClickListener);
-        if(testSampleRateValid(primarySampleRate)) {
-            button.setText(String.format("%d kHz", primarySampleRate / 1000));
-            button.setTag(primarySampleRate);
-        } else if(testSampleRateValid(secondarySampleRate)) {
-            button.setText(String.format("%d kHz", secondarySampleRate / 1000));
-            button.setTag(secondarySampleRate);
-        } else {
-            button.setVisibility(View.GONE);
-        }
-    }
-
-    private boolean testSampleRateValid(int sampleRate) {
-        final int bufferSize = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-        return bufferSize > 0;
+        button.setTag(preset);
     }
 
     private class MemoryOnClickListener implements View.OnClickListener {
         @Override
         public void onClick(View v) {
+            if (service == null) return;
             final long memory = getMultiplier(v) * Runtime.getRuntime().maxMemory() / 4;
             dialog.show(getFragmentManager(), "Preparing memory");
 
@@ -337,13 +392,14 @@ public class SettingsActivity extends Activity {
     private class QualityOnClickListener implements View.OnClickListener {
         @Override
         public void onClick(View v) {
-            final int sampleRate = getSampleRate(v);
+            if (service == null) return;
+            final AudioPreset preset = getPreset(v);
             dialog.show(getFragmentManager(), "Preparing memory");
 
             new Handler().post(new Runnable() {
                 @Override
                 public void run() {
-                    service.setSampleRate(sampleRate);
+                    service.setAudioPreset(preset);
                     service.getState(new SaidItService.StateCallback() {
                         @Override
                         public void state(boolean listeningEnabled, boolean recording, float memorized, float totalMemory, float recorded) {
@@ -355,12 +411,12 @@ public class SettingsActivity extends Activity {
             });
         }
 
-        private int getSampleRate(View button) {
+        private AudioPreset getPreset(View button) {
             Object tag = button.getTag();
-            if(tag instanceof Integer) {
-                return ((Integer) tag).intValue();
+            if (tag instanceof AudioPreset) {
+                return (AudioPreset) tag;
             }
-            return 8000;
+            return AudioPreset.DEFAULT;
         }
     }
 

@@ -335,16 +335,16 @@ def verify_open_folder_button(button_id: str, expected_entry: str, return_node_i
     raise TimeoutError(f"Failed to return to {return_node_id} after opening folder")
 
 
-def save_clip(clip_name: str, expected_dir: str, capture_dialog_screenshot: str = None, verify_open_folder_screenshot: str = None) -> None:
-    log(f"Dumping clip with automatic filename, then renaming to '{clip_name}.wav' (expected dir: {expected_dir})...")
+def save_clip(clip_name: str, expected_dir: str, expected_ext: str = ".ogg", capture_dialog_screenshot: str = None, verify_open_folder_screenshot: str = None) -> None:
+    log(f"Dumping clip with automatic filename, then renaming to '{clip_name}{expected_ext}' (expected dir: {expected_dir})...")
     tap_node(resource_id=f"{PKG}:id/record_last_max")
 
-    # RecordingDoneDialog must open immediately with an automatic "Echo - ....wav" filename (no pre-save prompt)
+    # RecordingDoneDialog must open immediately with an automatic "Echo - ...<ext>" filename (no pre-save prompt)
     done_node = wait_for_node(resource_id=f"{PKG}:id/recording_done_filename", timeout=30)
     auto_name = done_node.attrib.get("text", "")
     log(f"RecordingDoneDialog displayed automatic filename: {auto_name!r}")
-    if not (auto_name.startswith("Echo - ") and auto_name.endswith(".wav")):
-        raise AssertionError(f"Expected automatic 'Echo - ...wav' filename, got {auto_name!r}")
+    if not (auto_name.startswith("Echo - ") and auto_name.endswith(expected_ext)):
+        raise AssertionError(f"Expected automatic 'Echo - ...{expected_ext}' filename, got {auto_name!r}")
 
     dir_node = wait_for_node(resource_id=f"{PKG}:id/recording_done_dirname", timeout=10)
     shown_dir = dir_node.attrib.get("text", "")
@@ -365,7 +365,7 @@ def save_clip(clip_name: str, expected_dir: str, capture_dialog_screenshot: str 
         time.sleep(0.5)
         tap_node(resource_id="android:id/button1", timeout=15)
 
-    expected_name = f"{clip_name}.wav"
+    expected_name = f"{clip_name}{expected_ext}"
     wait_for_node(resource_id=f"{PKG}:id/recording_done_filename", text=expected_name, timeout=20)
     log(f"RecordingDoneDialog updated filename to: {expected_name!r}")
 
@@ -474,7 +474,7 @@ def select_saf_folder_in_picker(folder_chain) -> None:
     raise TimeoutError(f"Failed to select SAF folder {'/'.join(folder_chain)} in DocumentsUI")
 
 
-def verify_long_press_recording_no_progress_dialog(cleanup_dir: str) -> None:
+def verify_long_press_recording_no_progress_dialog(cleanup_dir: str, expected_ext: str = ".ogg") -> None:
     log("Verifying long-press continuous recording starts without ProgressDialog...")
     btn = wait_for_node(resource_id=f"{PKG}:id/record_last_minute", timeout=20)
     cx, cy = parse_bounds_center(btn.attrib["bounds"])
@@ -490,29 +490,23 @@ def verify_long_press_recording_no_progress_dialog(cleanup_dir: str) -> None:
     done_node = wait_for_node(resource_id=f"{PKG}:id/recording_done_filename", timeout=30)
     auto_name = done_node.attrib.get("text", "")
     log(f"Continuous recording saved with automatic filename: {auto_name!r}")
-    if not (auto_name.startswith("Echo - ") and auto_name.endswith(".wav")):
-        raise AssertionError(f"Expected automatic 'Echo - ...wav' filename after continuous recording, got {auto_name!r}")
-    adb_shell("input keyevent KEYCODE_BACK")
-    time.sleep(1)
+    if not (auto_name.startswith("Echo - ") and auto_name.endswith(expected_ext)):
+        raise AssertionError(f"Expected automatic 'Echo - ...{expected_ext}' filename after continuous recording, got {auto_name!r}")
+    for _ in range(5):
+        adb_shell("input keyevent KEYCODE_BACK")
+        time.sleep(1)
+        try:
+            root = dump_ui_xml()
+            if find_node(root, resource_id=f"{PKG}:id/recording_done_filename") is None:
+                break
+        except Exception:
+            pass
     adb_shell(f"rm -f '{cleanup_dir}/{auto_name}'", check=False)
 
 
-def analyze_wav(wav_path: Path, min_duration_sec: float, expected_freq_hz: float) -> dict:
-    if not wav_path.exists():
-        raise AssertionError(f"WAV file does not exist: {wav_path}")
-
-    with wave.open(str(wav_path), "rb") as wf:
-        nchannels = wf.getnchannels()
-        sampwidth = wf.getsampwidth()
-        framerate = wf.getframerate()
-        nframes = wf.getnframes()
-        raw = wf.readframes(nframes)
-
-    if nchannels != 1 or sampwidth != 2:
-        raise AssertionError(f"Unexpected WAV format in {wav_path}: channels={nchannels}, sampwidth={sampwidth}")
-
-    duration_sec = nframes / float(framerate)
+def analyze_pcm(file_name: str, file_size_bytes: int, codec_name: str, raw: bytes, framerate: int, nchannels: int, min_duration_sec: float, expected_freq_hz: float) -> dict:
     total_samples = len(raw) // 2
+    duration_sec = total_samples / float(framerate)
     samples = struct.unpack(f"<{total_samples}h", raw)
 
     peak = max(abs(s) for s in samples) if samples else 0
@@ -538,8 +532,9 @@ def analyze_wav(wav_path: Path, min_duration_sec: float, expected_freq_hz: float
     est_freq_hz = zero_crossings / 2.0
 
     report = {
-        "file": wav_path.name,
-        "size_bytes": wav_path.stat().st_size,
+        "file": file_name,
+        "codec": codec_name,
+        "size_bytes": file_size_bytes,
         "sample_rate": framerate,
         "channels": nchannels,
         "duration_sec": round(duration_sec, 2),
@@ -550,21 +545,86 @@ def analyze_wav(wav_path: Path, min_duration_sec: float, expected_freq_hz: float
         "estimated_mid_freq_hz": round(est_freq_hz, 1),
         "expected_freq_hz": expected_freq_hz,
     }
-    log(f"WAV analysis for {wav_path.name}: {json.dumps(report)}")
+    log(f"Audio analysis for {file_name}: {json.dumps(report)}")
 
     if duration_sec < min_duration_sec:
         raise AssertionError(
-            f"{wav_path.name} too short: {duration_sec:.2f}s < expected {min_duration_sec:.2f}s"
+            f"{file_name} too short: {duration_sec:.2f}s < expected {min_duration_sec:.2f}s"
         )
     if rms < 200.0 or peak < 1000:
         raise AssertionError(
-            f"{wav_path.name} appears to be silent! rms={rms:.2f}, peak={peak}"
+            f"{file_name} appears to be silent! rms={rms:.2f}, peak={peak}"
         )
     if total_windows > 0 and (nonzero_windows / float(total_windows)) < 0.7:
         raise AssertionError(
-            f"{wav_path.name} has too much silence: only {nonzero_windows}/{total_windows}s non-silent"
+            f"{file_name} has too much silence: only {nonzero_windows}/{total_windows}s non-silent"
         )
     return report
+
+
+def analyze_wav(wav_path: Path, min_duration_sec: float, expected_freq_hz: float) -> dict:
+    if not wav_path.exists():
+        raise AssertionError(f"WAV file does not exist: {wav_path}")
+
+    with wave.open(str(wav_path), "rb") as wf:
+        nchannels = wf.getnchannels()
+        sampwidth = wf.getsampwidth()
+        framerate = wf.getframerate()
+        nframes = wf.getnframes()
+        raw = wf.readframes(nframes)
+
+    if nchannels != 1 or sampwidth != 2:
+        raise AssertionError(f"Unexpected WAV format in {wav_path}: channels={nchannels}, sampwidth={sampwidth}")
+
+    return analyze_pcm(
+        wav_path.name,
+        wav_path.stat().st_size,
+        "pcm_s16le",
+        raw,
+        framerate,
+        nchannels,
+        min_duration_sec,
+        expected_freq_hz,
+    )
+
+
+def analyze_ogg_opus(ogg_path: Path, min_duration_sec: float, expected_freq_hz: float) -> dict:
+    if not ogg_path.exists():
+        raise AssertionError(f"OGG file does not exist: {ogg_path}")
+
+    # Verify container & Opus codec metadata via ffprobe
+    probe = run_cmd([
+        "ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(ogg_path)
+    ])
+    probe_json = json.loads(probe.stdout)
+    streams = probe_json.get("streams", [])
+    if not streams or streams[0].get("codec_name") != "opus":
+        raise AssertionError(f"Expected Opus stream in {ogg_path.name}, ffprobe returned: {probe.stdout}")
+    if streams[0].get("channels") != 1:
+        raise AssertionError(f"Expected mono Opus in {ogg_path.name}, got channels={streams[0].get('channels')}")
+
+    # Decode Ogg Opus to 48 kHz mono 16-bit PCM WAV using ffmpeg and analyze waveform
+    decoded_wav = ogg_path.with_suffix(".decoded.wav")
+    run_cmd([
+        "ffmpeg", "-y", "-v", "error", "-i", str(ogg_path),
+        "-ac", "1", "-ar", "48000", "-f", "wav", str(decoded_wav)
+    ])
+    with wave.open(str(decoded_wav), "rb") as wf:
+        nchannels = wf.getnchannels()
+        framerate = wf.getframerate()
+        raw = wf.readframes(wf.getnframes())
+    decoded_wav.unlink(missing_ok=True)
+
+    return analyze_pcm(
+        ogg_path.name,
+        ogg_path.stat().st_size,
+        "opus",
+        raw,
+        framerate,
+        nchannels,
+        min_duration_sec,
+        expected_freq_hz,
+    )
 
 
 def main() -> None:
@@ -600,6 +660,7 @@ def main() -> None:
         adb_shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS", check=False)
 
         # Launch Echo for the first time — must enter main screen directly without storage permission prompt
+        # Default preset on fresh install is OPUS 64 kbps (HIGH) -> .ogg!
         log("Launching SaidItActivity...")
         adb_shell(f"am start -n {ACTIVITY}")
         wait_for_node(resource_id=f"{PKG}:id/listen_button", text="Echo enabled", timeout=30)
@@ -611,8 +672,8 @@ def main() -> None:
         time.sleep(2)
         log(f"gRPC audio injector running (packets_sent={grpc_tone.packets_sent})")
 
-        # 2. Record for ~2.5 minutes using real wall-clock time
-        log(f"Recording initial audio clip for {FIRST_RECORD_SECONDS}s (440 Hz tone)...")
+        # 2. Record for ~2.5 minutes using real wall-clock time (default OPUS 64 kbps)
+        log(f"Recording initial audio clip for {FIRST_RECORD_SECONDS}s (440 Hz tone, OPUS 64 kbps)...")
         rec_start = time.monotonic()
         rec_deadline = rec_start + FIRST_RECORD_SECONDS
         while True:
@@ -632,8 +693,8 @@ def main() -> None:
         # Screenshot 1: Main screen (Echo enabled) matching fastlane/1.png
         screencap("1.png")
 
-        # 3. Save clip via default MediaStore (Recordings/Echo) as "Biology 101.wav" and capture Screenshot 2
-        save_clip("Biology 101", expected_dir=default_rel_dir, capture_dialog_screenshot="2.png")
+        # 3. Save clip via default MediaStore (Recordings/Echo) as "Biology 101.ogg" and capture Screenshot 2
+        save_clip("Biology 101", expected_dir=default_rel_dir, expected_ext=".ogg", capture_dialog_screenshot="2.png")
 
         # Verify MediaStore entry metadata (relative_path=Recordings/Echo/, is_music=0) and no .nomedia in default dir
         ms_query = adb_shell(
@@ -642,17 +703,29 @@ def main() -> None:
             check=False,
         )
         log(f"MediaStore audio query:\n{ms_query.strip()}")
-        if "Biology 101.wav" not in ms_query or "is_music=0" not in ms_query:
-            raise AssertionError(f"Expected Biology 101.wav with is_music=0 in MediaStore, got:\n{ms_query}")
+        if "Biology 101.ogg" not in ms_query or "is_music=0" not in ms_query:
+            raise AssertionError(f"Expected Biology 101.ogg with is_music=0 in MediaStore, got:\n{ms_query}")
         default_ls = adb_shell(f"ls -la '{default_disk_dir}'", check=False)
         log(f"Default MediaStore folder listing ({default_disk_dir}):\n{default_ls.strip()}")
         if ".nomedia" in default_ls:
             raise AssertionError(f"Did not expect .nomedia in default MediaStore directory:\n{default_ls}")
 
-        # 4. Open Settings, enable autostart, verify default storage UI, then pick custom SAF folder
+        # 4. Open Settings, verify 3-line quality buttons, enable autostart, open MediaStore folder, then pick SAF folder
         log("Opening SettingsActivity...")
         tap_node(resource_id=f"{PKG}:id/settings_button")
         wait_for_node(resource_id=f"{PKG}:id/autostart_on", timeout=20)
+
+        # Verify all 3 new quality preset buttons render expected 3-line text
+        q_low = wait_for_node(resource_id=f"{PKG}:id/quality_low", timeout=10).attrib.get("text", "")
+        q_high = wait_for_node(resource_id=f"{PKG}:id/quality_high", timeout=10).attrib.get("text", "")
+        q_raw = wait_for_node(resource_id=f"{PKG}:id/quality_raw", timeout=10).attrib.get("text", "")
+        log(f"Quality buttons:\n  low={q_low!r}\n  high={q_high!r}\n  raw={q_raw!r}")
+        if "OPUS 16 kbps" not in q_low or "LOW" not in q_low:
+            raise AssertionError(f"Unexpected quality_low text: {q_low!r}")
+        if "OPUS 64 kbps" not in q_high or "HIGH" not in q_high:
+            raise AssertionError(f"Unexpected quality_high text: {q_high!r}")
+        if "WAV" not in q_raw or "RAW" not in q_raw:
+            raise AssertionError(f"Unexpected quality_raw text: {q_raw!r}")
 
         log("Tapping ENABLED for Recording after restart...")
         tap_node(resource_id=f"{PKG}:id/autostart_on")
@@ -690,13 +763,13 @@ def main() -> None:
         if storage_text != expected_default_text:
             raise AssertionError(f"Expected {expected_default_text!r}, got {storage_text!r}")
 
-        # Screenshot 3: SettingsActivity matching fastlane/3.png (showing autostart + storage folder section)
+        # Screenshot 3: SettingsActivity matching fastlane/3.png (showing new Opus/WAV quality buttons + autostart + storage)
         screencap("3.png")
 
-        # Verify "Open folder" icon button works in MediaStore mode (opens Recordings/Echo showing Biology 101.wav)
+        # Verify "Open folder" icon button works in MediaStore mode (opens Recordings/Echo showing Biology 101.ogg)
         verify_open_folder_button(
             button_id=f"{PKG}:id/storage_open_folder",
-            expected_entry="Biology 101.wav",
+            expected_entry="Biology 101.ogg",
             return_node_id=f"{PKG}:id/storage_folder_text",
             screenshot_name="open_folder_mediastore.png",
         )
@@ -718,6 +791,15 @@ def main() -> None:
         saf_entries = [line.split()[-1] for line in saf_ls.splitlines() if line.strip() and not line.startswith("total")]
         if ".nomedia" not in saf_entries:
             raise AssertionError(f"Expected exact '.nomedia' file in SAF folder {saf_disk_dir}, got:\n{saf_ls}")
+
+        # Switch quality to OPUS 16 kbps (LOW) so post-reboot recording exercises the 16 kbps Opus preset too!
+        root = dump_ui_xml()
+        if find_node(root, resource_id=f"{PKG}:id/quality_low") is None:
+            adb_shell("input swipe 540 600 540 1600 300")
+            time.sleep(1)
+        log("Switching quality preset to OPUS 16 kbps (LOW) for post-reboot test...")
+        tap_node(resource_id=f"{PKG}:id/quality_low", timeout=15)
+        time.sleep(2)
 
         try:
             tap_node(resource_id=f"{PKG}:id/settings_return", timeout=10)
@@ -785,8 +867,8 @@ def main() -> None:
                 f"Logcat indicates background microphone access denial for Echo after boot: {denial_lines}"
             )
 
-        # 6. Wait ~1 minute after restart while Echo records in the background (880 Hz tone)
-        log(f"Waiting {POST_REBOOT_RECORD_SECONDS}s after reboot while Echo records in background (880 Hz tone)...")
+        # 6. Wait ~1 minute after restart while Echo records in the background (880 Hz tone, OPUS 16 kbps)
+        log(f"Waiting {POST_REBOOT_RECORD_SECONDS}s after reboot while Echo records in background (880 Hz tone, OPUS 16 kbps)...")
         time.sleep(POST_REBOOT_RECORD_SECONDS)
 
         # Open Echo to save the post-reboot clip into the persisted SAF folder!
@@ -799,8 +881,22 @@ def main() -> None:
         hist = find_node(root, resource_id=f"{PKG}:id/history_size")
         log(f"Post-reboot history_size immediately after opening UI: {hist.attrib.get('text') if hist is not None else 'N/A'!r}")
 
-        save_clip("restarted", expected_dir=saf_rel_dir, verify_open_folder_screenshot="open_folder_saf.png")
-        verify_long_press_recording_no_progress_dialog(cleanup_dir=saf_disk_dir)
+        save_clip("restarted", expected_dir=saf_rel_dir, expected_ext=".ogg", verify_open_folder_screenshot="open_folder_saf.png")
+        verify_long_press_recording_no_progress_dialog(cleanup_dir=saf_disk_dir, expected_ext=".ogg")
+
+        # Also verify WAV 48 kHz (RAW) preset works end-to-end on the unified AudioMemory!
+        log("Switching to WAV 48 kHz (RAW) preset to verify RAW recording...")
+        tap_node(resource_id=f"{PKG}:id/settings_button")
+        wait_for_node(resource_id=f"{PKG}:id/quality_raw", timeout=20)
+        tap_node(resource_id=f"{PKG}:id/quality_raw", timeout=15)
+        time.sleep(2)
+        try:
+            tap_node(resource_id=f"{PKG}:id/settings_return", timeout=10)
+        except TimeoutError:
+            adb_shell("input keyevent KEYCODE_BACK")
+        wait_for_node(resource_id=f"{PKG}:id/listen_button", timeout=20)
+        time.sleep(6)
+        save_clip("raw_check", expected_dir=saf_rel_dir, expected_ext=".wav")
 
         # 7. Disable listening and capture Screenshot 4 (Echo disabled) matching fastlane/4.png
         log("Disabling Echo listening for screenshot 4.png...")
@@ -809,19 +905,22 @@ def main() -> None:
         time.sleep(1)
         screencap("4.png")
 
-        # 8. Pull both recordings (MediaStore + SAF) and verify non-silence
+        # 8. Pull all three recordings (Opus 64k MediaStore, Opus 16k SAF post-reboot, WAV 48k SAF) and verify non-silence
         log(f"Listing saved files in {default_disk_dir} and {saf_disk_dir}...")
         log(adb_shell(f"ls -la '{default_disk_dir}'", check=False))
         log(adb_shell(f"ls -la '{saf_disk_dir}'", check=False))
 
-        bio_wav = OUT_DIR / "Biology 101.wav"
-        res_wav = OUT_DIR / "restarted.wav"
-        adb("pull", f"{default_disk_dir}/Biology 101.wav", str(bio_wav))
-        adb("pull", f"{saf_disk_dir}/restarted.wav", str(res_wav))
+        bio_ogg = OUT_DIR / "Biology 101.ogg"
+        res_ogg = OUT_DIR / "restarted.ogg"
+        raw_wav = OUT_DIR / "raw_check.wav"
+        adb("pull", f"{default_disk_dir}/Biology 101.ogg", str(bio_ogg))
+        adb("pull", f"{saf_disk_dir}/restarted.ogg", str(res_ogg))
+        adb("pull", f"{saf_disk_dir}/raw_check.wav", str(raw_wav))
 
         report = {
-            "biology_101": analyze_wav(bio_wav, min_duration_sec=110.0, expected_freq_hz=440.0),
-            "restarted": analyze_wav(res_wav, min_duration_sec=50.0, expected_freq_hz=880.0),
+            "biology_101_opus_64k": analyze_ogg_opus(bio_ogg, min_duration_sec=110.0, expected_freq_hz=440.0),
+            "restarted_opus_16k": analyze_ogg_opus(res_ogg, min_duration_sec=50.0, expected_freq_hz=880.0),
+            "raw_check_wav_48k": analyze_wav(raw_wav, min_duration_sec=3.0, expected_freq_hz=880.0),
             "grpc_packets_sent": grpc_tone.packets_sent,
             "grpc_errors": grpc_tone.errors,
         }
