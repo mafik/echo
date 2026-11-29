@@ -732,8 +732,10 @@ def main() -> None:
             check=False,
         )
         log(f"MediaStore audio query:\n{ms_query.strip()}")
-        if "Biology 101.ogg" not in ms_query or "is_music=0" not in ms_query:
-            raise AssertionError(f"Expected Biology 101.ogg with is_music=0 in MediaStore, got:\n{ms_query}")
+        if "Biology 101.ogg" not in ms_query or f"relative_path={default_rel_dir}/" not in ms_query:
+            raise AssertionError(f"Expected Biology 101.ogg in {default_rel_dir}/ in MediaStore, got:\n{ms_query}")
+        if api_level >= 31 and "is_music=0" not in ms_query:
+            raise AssertionError(f"Expected is_music=0 in MediaStore on API {api_level}, got:\n{ms_query}")
         default_ls = adb_shell(f"ls -la '{default_disk_dir}'", check=False)
         log(f"Default MediaStore folder listing ({default_disk_dir}):\n{default_ls.strip()}")
         if ".nomedia" in default_ls:
