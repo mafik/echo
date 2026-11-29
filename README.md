@@ -4,11 +4,18 @@ Echo
 Time travelling recorder for Android.
 It is free/libre and gratis software.
 
+<image width="20%" src="https://github.com/mafik/echo/raw/master/fastlane/metadata/android/en-US/images/phoneScreenshots/1.png"><image width="20%" src="https://github.com/mafik/echo/raw/master/fastlane/metadata/android/en-US/images/phoneScreenshots/2.png"><image width="20%" src="https://github.com/mafik/echo/raw/master/fastlane/metadata/android/en-US/images/phoneScreenshots/3.png"><image width="20%" src="https://github.com/mafik/echo/raw/master/fastlane/metadata/android/en-US/images/phoneScreenshots/4.png">
+
+Download
+---
+
+* [F-Droid](https://f-droid.org/repository/browse/?fdid=eu.mrogalski.saidit)
+
 ## FAQ
 
 ### Echo stops recording! What do I do?
 
-There is a hundred things that can cause this. Normally it shouldn't happen because Echo is displaying a special notification that should keep it running at all times, but some overzealous battery optimizations may still stop it. Here is a few places to check:
+There is a hundred things that can cause this. Normally it shouldn't happen because Echo is displaying a notification that should keep it running at all times (notifications give apps special powers on Android), but some overzealous battery optimizations may stop it anyway. Here is a few places to check:
 
 * Settings > Apps > Find "Echo" > App battery usage > Enable "Always allow"
 * Settings > Apps > Find "Echo" > Disable "Manage app if unused"
@@ -30,11 +37,6 @@ So here is what you got to do:
 
 Congrats - you may restart your device now. Echo may take a couple minutes after reboot to start but it should come up eventually.
 
-Download
----
-
-* [F-Droid](https://f-droid.org/repository/browse/?fdid=eu.mrogalski.saidit)
-
 Architecture
 ---
 
@@ -42,4 +44,4 @@ Architecture
 
 **SaidItService** manages a high priority thread that records audio. The thread is a state machine that can be accessed by sending it tasks using Android's Handler (`audioHandler`).
 
-**AudioMemory** (not thread-safe) manages the in-memory ring buffer of audio chunks.
+**AudioMemory** (thread-aware but not thread-safe) manages the in-memory ring buffer of audio chunks.
