@@ -7,7 +7,6 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 
 import androidx.annotation.NonNull;
@@ -36,16 +35,8 @@ public class SaidItActivity extends Activity {
     }
 
     private String[] getRequiredPermissions() {
-        if (Build.VERSION.SDK_INT >= 33) {
-            return new String[]{
-                    Manifest.permission.RECORD_AUDIO,
-                    Manifest.permission.FOREGROUND_SERVICE,
-                    Manifest.permission.POST_NOTIFICATIONS
-            };
-        }
         return new String[]{
-                Manifest.permission.RECORD_AUDIO,
-                Manifest.permission.FOREGROUND_SERVICE
+                Manifest.permission.RECORD_AUDIO
         };
     }
 

@@ -3,7 +3,6 @@ package eu.mrogalski.saidit;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -24,7 +23,6 @@ import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.ResultReceiver;
-import android.os.SystemClock;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 import android.text.format.DateUtils;
@@ -40,8 +38,8 @@ import static eu.mrogalski.saidit.SaidIt.*;
 public class SaidItService extends Service {
     static final String TAG = SaidItService.class.getSimpleName();
     private static final int FOREGROUND_NOTIFICATION_ID = 458;
-    static final int BOOT_NOTIFICATION_ID = 459;
-    static final String YOUR_NOTIFICATION_CHANNEL_ID = "SaidItServiceChannel";
+    private static final String LEGACY_NOTIFICATION_CHANNEL_ID = "SaidItServiceChannel";
+    private static final String NOTIFICATION_CHANNEL_ID = "EchoBackgroundListeningChannel";
     static final String EXTRA_RESULT_RECEIVER = "result_receiver";
     private static final int OPUS_PREROLL_PACKETS = 4; // 80 ms seek pre-roll (RFC 7845)
     private static final int AUDIO_RECORD_MAX_BUFFER_BYTES = 1920000;
@@ -62,6 +60,9 @@ public class SaidItService extends Service {
     HandlerThread audioThread;
     Handler audioHandler; // used to post messages to audio thread
 
+    private boolean isForeground = false;
+    private boolean foregroundRequested = false;
+
     @Override
     public void onCreate() {
         final SharedPreferences preferences = this.getSharedPreferences(PACKAGE_NAME, MODE_PRIVATE);
@@ -80,6 +81,8 @@ public class SaidItService extends Service {
         stopRecording(null, "");
         innerStopListening();
         stopForeground(true);
+        isForeground = false;
+        foregroundRequested = false;
     }
 
     @Override
@@ -90,6 +93,15 @@ public class SaidItService extends Service {
     @Override
     public boolean onUnbind(Intent intent) {
         return true;
+    }
+
+    public void ensureListeningIfEnabled() {
+        if (state != STATE_READY) {
+            return;
+        }
+        if (getSharedPreferences(PACKAGE_NAME, MODE_PRIVATE).getBoolean(AUDIO_MEMORY_ENABLED_KEY, true)) {
+            innerStartListening();
+        }
     }
 
     public void enableListening() {
@@ -121,11 +133,15 @@ public class SaidItService extends Service {
                 return;
         }
 
-        try {
-            startForegroundService(new Intent(this, this.getClass()));
-        } catch (RuntimeException e) {
-            Log.e(TAG, "Failed to start foreground service in innerStartListening", e);
-            return;
+        if (!isForeground && !foregroundRequested) {
+            foregroundRequested = true;
+            try {
+                startForegroundService(new Intent(this, this.getClass()));
+            } catch (RuntimeException e) {
+                foregroundRequested = false;
+                Log.e(TAG, "Failed to start foreground service in innerStartListening", e);
+                return;
+            }
         }
 
         startAudioCapture(null);
@@ -244,7 +260,7 @@ public class SaidItService extends Service {
         });
     }
 
-    private void innerStopListening() {
+    private void stopAudioCaptureOnly() {
         switch(state) {
             case STATE_READY:
             case STATE_RECORDING:
@@ -254,9 +270,6 @@ public class SaidItService extends Service {
         }
         state = STATE_READY;
         Log.d(TAG, "Queueing: STOP LISTENING");
-
-        stopForeground(true);
-        stopService(new Intent(this, this.getClass()));
 
         audioHandler.post(new Runnable() {
             @Override
@@ -275,6 +288,21 @@ public class SaidItService extends Service {
                 audioMemory.allocate(0);
             }
         });
+    }
+
+    private void innerStopListening() {
+        switch(state) {
+            case STATE_READY:
+            case STATE_RECORDING:
+                return;
+            case STATE_LISTENING:
+                break;
+        }
+        stopAudioCaptureOnly();
+        stopForeground(true);
+        isForeground = false;
+        foregroundRequested = false;
+        stopService(new Intent(this, this.getClass()));
     }
 
     private String buildAutoBaseNameFromSeconds(float durationSeconds) {
@@ -511,7 +539,7 @@ public class SaidItService extends Service {
             showToast(errorMessage);
             Log.e(TAG, errorMessage, e);
             if (oggOpusWriter != null) {
-                stopRecording(new SaidItFragment.NotifyFileReceiver(SaidItService.this), "");
+                stopRecording(null, "");
             } else {
                 RecordingStorage.deletePendingRecording(SaidItService.this, pendingRecording);
                 pendingRecording = null;
@@ -567,7 +595,7 @@ public class SaidItService extends Service {
                 final String errorMessage = getString(R.string.error_during_writing_history_into) + finalPath;
                 showToast(errorMessage);
                 Log.e(TAG, errorMessage, e);
-                stopRecording(new SaidItFragment.NotifyFileReceiver(SaidItService.this), "");
+                stopRecording(null, "");
             }
         }
     }
@@ -615,13 +643,13 @@ public class SaidItService extends Service {
 
         boolean wasListening = (state == STATE_LISTENING);
         if (wasListening) {
-            innerStopListening();
+            stopAudioCaptureOnly();
         }
         currentPreset = preset;
         SAMPLE_RATE = preset.resolveSampleRate();
         FILL_RATE = 2 * SAMPLE_RATE;
         if (wasListening) {
-            innerStartListening();
+            startAudioCapture(null);
         }
     }
 
@@ -788,7 +816,7 @@ public class SaidItService extends Service {
                 final String errorMessage = getString(R.string.error_during_recording_into) + name;
                 showToast(errorMessage);
                 Log.e(TAG, errorMessage, e);
-                stopRecording(new SaidItFragment.NotifyFileReceiver(SaidItService.this), "");
+                stopRecording(null, "");
             }
         }
     };
@@ -866,6 +894,7 @@ public class SaidItService extends Service {
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             Log.w(TAG, "RECORD_AUDIO permission missing in onStartCommand");
+            foregroundRequested = false;
             if (resultReceiver != null) {
                 resultReceiver.send(Activity.RESULT_CANCELED, null);
             }
@@ -873,20 +902,22 @@ public class SaidItService extends Service {
             return START_NOT_STICKY;
         }
 
-        try {
-            startForeground(FOREGROUND_NOTIFICATION_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
-        } catch (SecurityException | IllegalStateException e) {
-            Log.e(TAG, "Failed to enter foreground with microphone type", e);
-            if (resultReceiver != null) {
-                resultReceiver.send(Activity.RESULT_CANCELED, null);
+        if (!isForeground || foregroundRequested || resultReceiver != null) {
+            try {
+                Log.d(TAG, "Entering foreground service (microphone)");
+                startForeground(FOREGROUND_NOTIFICATION_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+                isForeground = true;
+                foregroundRequested = false;
+            } catch (SecurityException | IllegalStateException e) {
+                isForeground = false;
+                foregroundRequested = false;
+                Log.e(TAG, "Failed to enter foreground with microphone type", e);
+                if (resultReceiver != null) {
+                    resultReceiver.send(Activity.RESULT_CANCELED, null);
+                }
+                stopSelf();
+                return START_NOT_STICKY;
             }
-            stopSelf();
-            return START_NOT_STICKY;
-        }
-
-        NotificationManager notificationManager = getSystemService(NotificationManager.class);
-        if (notificationManager != null) {
-            notificationManager.cancel(BOOT_NOTIFICATION_ID);
         }
 
         final SharedPreferences preferences = this.getSharedPreferences(PACKAGE_NAME, MODE_PRIVATE);
@@ -898,47 +929,39 @@ public class SaidItService extends Service {
         return START_STICKY;
     }
 
-    // Workaround for bug where recent app removal caused service to stop
-    @Override
-    public void onTaskRemoved(Intent rootIntent) {
-        Intent restartServiceIntent = new Intent(getApplicationContext(), this.getClass());
-        restartServiceIntent.setPackage(getPackageName());
-
-        PendingIntent restartServicePendingIntent = PendingIntent.getService(this, 1, restartServiceIntent, PendingIntent.FLAG_ONE_SHOT| PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        AlarmManager alarmService = (AlarmManager) getSystemService(ALARM_SERVICE);
-        alarmService.set(
-                AlarmManager.ELAPSED_REALTIME,
-                SystemClock.elapsedRealtime() + 1000,
-                restartServicePendingIntent);
-    }
-
     static void ensureNotificationChannel(Context context) {
-        NotificationChannel channel = new NotificationChannel(
-                YOUR_NOTIFICATION_CHANNEL_ID,
-                "Recording Channel",
-                NotificationManager.IMPORTANCE_DEFAULT
-        );
         NotificationManager notificationManager = context.getSystemService(NotificationManager.class);
-        if (notificationManager != null) {
-            notificationManager.createNotificationChannel(channel);
+        if (notificationManager == null) {
+            return;
         }
+        notificationManager.deleteNotificationChannel(LEGACY_NOTIFICATION_CHANNEL_ID);
+        NotificationChannel channel = new NotificationChannel(
+                NOTIFICATION_CHANNEL_ID,
+                "Background listening",
+                NotificationManager.IMPORTANCE_MIN
+        );
+        channel.setSound(null, null);
+        channel.enableVibration(false);
+        channel.setShowBadge(false);
+        notificationManager.createNotificationChannel(channel);
     }
 
     private Notification buildNotification() {
         Intent intent = new Intent(this, SaidItActivity.class);
         PendingIntent pendingIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE);
 
-        NotificationCompat.Builder notificationBuilder = new NotificationCompat.Builder(this, YOUR_NOTIFICATION_CHANNEL_ID)
-                .setContentTitle(getString(R.string.recording))
-                .setSmallIcon(R.drawable.ic_stat_notify_recording)
-                .setTicker(getString(R.string.recording))
-                .setContentIntent(pendingIntent)
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                .setOngoing(true); // Ensure notification is ongoing
-
         ensureNotificationChannel(this);
 
-        return notificationBuilder.build();
+        return new NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
+                .setContentTitle(getString(R.string.recording))
+                .setSmallIcon(R.drawable.ic_stat_notify_recording)
+                .setContentIntent(pendingIntent)
+                .setPriority(NotificationCompat.PRIORITY_MIN)
+                .setSilent(true)
+                .setOnlyAlertOnce(true)
+                .setOngoing(true)
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
+                .build();
     }
 
 }

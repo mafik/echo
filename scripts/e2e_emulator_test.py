@@ -69,6 +69,7 @@ def run_cmd(args, check=True, capture=True, timeout=60):
         stdout=subprocess.PIPE if capture else None,
         stderr=subprocess.PIPE if capture else None,
         text=True,
+        errors="replace",
         timeout=timeout,
     )
     if check and res.returncode != 0:
@@ -300,12 +301,17 @@ def assert_mic_fgs_running(context_label: str) -> str:
     if "isForeground=true" not in dump:
         raise AssertionError(f"SaidItService is not foreground ({context_label})")
     type_match = re.search(r"(?:foregroundServiceType|types)=(?:0x)?([0-9a-fA-F]+)", dump)
-    has_mic_type = (
-        (type_match is not None and (int(type_match.group(1), 16) & 0x80) != 0)
-        or "microphone" in dump.lower()
-    )
-    if not has_mic_type:
-        raise AssertionError(f"SaidItService foregroundServiceType is not microphone ({context_label})")
+    has_type_field = (type_match is not None) or ("foregroundServiceType" in dump) or ("types=" in dump)
+    if has_type_field:
+        has_mic_type = (
+            (type_match is not None and (int(type_match.group(1), 16) & 0x80) != 0)
+            or "microphone" in dump.lower()
+        )
+        if not has_mic_type:
+            raise AssertionError(f"SaidItService foregroundServiceType is not microphone ({context_label})")
+    else:
+        if "allowWhileInUsePermissionInFgs=true" not in dump:
+            raise AssertionError(f"SaidItService lacks allowWhileInUsePermissionInFgs=true ({context_label})")
     return dump
 
 
@@ -417,7 +423,7 @@ def select_saf_folder_in_picker(folder_chain) -> None:
             if leaf_in_list is not None:
                 cx, cy = parse_bounds_center(leaf_in_list.attrib["bounds"])
                 log(f"Entering folder {target_leaf!r} from dir_list at ({cx}, {cy})")
-                adb_shell(f"input tap {cx} {cy}")
+                get_u2_device().click(cx, cy)
                 time.sleep(1.5)
                 continue
 
@@ -426,7 +432,7 @@ def select_saf_folder_in_picker(folder_chain) -> None:
         if leaf_anywhere is not None and use_btn is not None:
             ux, uy = parse_bounds_center(use_btn.attrib["bounds"])
             log(f"Inside {target_leaf!r}; tapping 'Use this folder' at ({ux}, {uy})")
-            adb_shell(f"input tap {ux} {uy}")
+            get_u2_device().click(ux, uy)
             time.sleep(1.5)
             # Confirm the permission dialog ("ALLOW" / android:id/button1)
             tap_node(resource_id="android:id/button1", timeout=15)
@@ -441,7 +447,7 @@ def select_saf_folder_in_picker(folder_chain) -> None:
                 if seg_node is not None:
                     sx, sy = parse_bounds_center(seg_node.attrib["bounds"])
                     log(f"Navigating into intermediate folder {segment!r} from dir_list at ({sx}, {sy})")
-                    adb_shell(f"input tap {sx} {sy}")
+                    get_u2_device().click(sx, sy)
                     time.sleep(1.5)
                     navigated = True
                     break
@@ -453,7 +459,7 @@ def select_saf_folder_in_picker(folder_chain) -> None:
         if roots_btn is not None:
             rx, ry = parse_bounds_center(roots_btn.attrib["bounds"])
             log(f"Opening DocumentsUI roots drawer at ({rx}, {ry})")
-            adb_shell(f"input tap {rx} {ry}")
+            get_u2_device().click(rx, ry)
             time.sleep(1.5)
             drawer_root = dump_ui_xml()
             for candidate in ("sdk_gphone", "Android SDK", "Internal", "AOSP", "Pixel"):
@@ -461,7 +467,7 @@ def select_saf_folder_in_picker(folder_chain) -> None:
                 if storage_node is not None:
                     dx, dy = parse_bounds_center(storage_node.attrib["bounds"])
                     log(f"Selecting internal storage root {storage_node.attrib.get('text')!r} at ({dx}, {dy})")
-                    adb_shell(f"input tap {dx} {dy}")
+                    get_u2_device().click(dx, dy)
                     time.sleep(1.5)
                     break
             continue
@@ -642,9 +648,18 @@ def main() -> None:
     adb_shell("settings put global animator_duration_scale 0", check=False)
     adb("emu", "avd", "hostmicoff", check=False)
 
-    default_rel_dir = "Recordings/Echo"
+    api_level_str = adb_shell("getprop ro.build.version.sdk").strip()
+    api_level = int(api_level_str) if api_level_str.isdigit() else 34
+    log(f"Detected emulator Android API level: {api_level}")
+
+    if api_level >= 31:
+        default_parent_dir = "Recordings"
+    else:
+        default_parent_dir = "Music"
+    default_rel_dir = f"{default_parent_dir}/Echo"
     default_disk_dir = f"/sdcard/{default_rel_dir}"
-    saf_rel_dir = "Recordings/Echo/EchoCustom"
+    saf_chain = [default_parent_dir, "Echo", "EchoCustom"]
+    saf_rel_dir = "/".join(saf_chain)
     saf_disk_dir = f"/sdcard/{saf_rel_dir}"
 
     try:
@@ -654,18 +669,32 @@ def main() -> None:
         adb_shell("rm -rf /sdcard/Music/Echo /sdcard/Recordings/Echo", check=False)
         adb("install", "-r", str(APK_PATH))
 
-        # Grant ONLY microphone + notifications (zero storage permissions!)
+        # Grant ONLY microphone (zero storage permissions, zero notification permissions!)
         # Leave SYSTEM_ALERT_WINDOW ungranted so we also test the Settings overlay flow.
         adb_shell(f"pm grant {PKG} android.permission.RECORD_AUDIO")
-        adb_shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS", check=False)
 
-        # Launch Echo for the first time — must enter main screen directly without storage permission prompt
+        pkg_dump = adb_shell(f"dumpsys package {PKG}", check=False)
+        if "android.permission.POST_NOTIFICATIONS" in pkg_dump:
+            raise AssertionError("Echo should no longer declare POST_NOTIFICATIONS!")
+
+        # Launch Echo for the first time — must enter main screen directly without notification or storage permission prompt
         # Default preset on fresh install is OPUS 64 kbps (HIGH) -> .ogg!
         log("Launching SaidItActivity...")
         adb_shell(f"am start -n {ACTIVITY}")
         wait_for_node(resource_id=f"{PKG}:id/listen_button", text="Echo enabled", timeout=30)
         time.sleep(3)
         assert_mic_fgs_running("initial launch")
+        notif_list = adb_shell("cmd notification list", check=False)
+        log(f"Active notifications after initial launch (API {api_level}):\n{notif_list.strip()}")
+        if api_level >= 33:
+            if PKG in notif_list:
+                raise AssertionError(f"Expected zero visible notifications from {PKG} on Android 13+, got:\n{notif_list}")
+        else:
+            notif_dump = adb_shell("dumpsys notification --noredact", check=False)
+            if "EchoBackgroundListeningChannel" not in notif_dump:
+                raise AssertionError("Expected EchoBackgroundListeningChannel to be created on API < 33")
+            if "SaidItServiceChannel" in notif_dump:
+                raise AssertionError("Legacy SaidItServiceChannel should have been deleted!")
 
         # Start single continuous gRPC injectAudio stream (MODE_UNSPECIFIED, 48 kHz, 440 Hz)
         grpc_tone.start()
@@ -703,8 +732,10 @@ def main() -> None:
             check=False,
         )
         log(f"MediaStore audio query:\n{ms_query.strip()}")
-        if "Biology 101.ogg" not in ms_query or "is_music=0" not in ms_query:
-            raise AssertionError(f"Expected Biology 101.ogg with is_music=0 in MediaStore, got:\n{ms_query}")
+        if "Biology 101.ogg" not in ms_query or f"relative_path={default_rel_dir}/" not in ms_query:
+            raise AssertionError(f"Expected Biology 101.ogg in {default_rel_dir}/ in MediaStore, got:\n{ms_query}")
+        if api_level >= 31 and "is_music=0" not in ms_query:
+            raise AssertionError(f"Expected is_music=0 in MediaStore on API {api_level}, got:\n{ms_query}")
         default_ls = adb_shell(f"ls -la '{default_disk_dir}'", check=False)
         log(f"Default MediaStore folder listing ({default_disk_dir}):\n{default_ls.strip()}")
         if ".nomedia" in default_ls:
@@ -774,11 +805,11 @@ def main() -> None:
             screenshot_name="open_folder_mediastore.png",
         )
 
-        # Exercise SAF folder picker: pre-create EchoCustom inside Recordings/Echo, pick it via DocumentsUI
+        # Exercise SAF folder picker: pre-create EchoCustom inside default_rel_dir, pick it via DocumentsUI
         adb_shell(f"mkdir -p '{saf_disk_dir}'")
         log("Tapping storage_change_folder icon button to open SAF folder picker...")
         tap_node(resource_id=f"{PKG}:id/storage_change_folder", timeout=15)
-        select_saf_folder_in_picker(["Recordings", "Echo", "EchoCustom"])
+        select_saf_folder_in_picker(saf_chain)
 
         # Verify Settings updated to show custom SAF folder and .nomedia was created
         expected_saf_text = f"New recordings will be saved to {saf_rel_dir}"
@@ -811,6 +842,17 @@ def main() -> None:
         except TimeoutError:
             adb_shell("input keyevent KEYCODE_BACK")
         wait_for_node(resource_id=f"{PKG}:id/listen_button", timeout=20)
+        time.sleep(1)
+
+        pre_reboot_logcat = adb_shell("logcat -d -s SaidItService:D", check=False)
+        fg_entries = [l for l in pre_reboot_logcat.splitlines() if "Entering foreground service (microphone)" in l]
+        log(f"Pre-reboot foreground entry count: {len(fg_entries)}")
+        if len(fg_entries) != 1:
+            raise AssertionError(f"Expected exactly 1 startForeground call before reboot, got {len(fg_entries)}:\n{fg_entries}")
+        if api_level >= 33:
+            notif_after_settings = adb_shell("cmd notification list", check=False)
+            if PKG in notif_after_settings:
+                raise AssertionError(f"Expected zero visible notifications from {PKG} after Settings/preset switch, got:\n{notif_after_settings}")
 
         # 5. Switch continuous tone to 880 Hz and gracefully reboot the emulator
         # AOSP UriGrantsManagerService persists urigrants.xml on a 10-second delayed Handler message

@@ -3,13 +3,10 @@ package eu.mrogalski.saidit;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.Fragment;
-import android.app.Notification;
-import android.app.PendingIntent;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
-import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.content.res.Resources;
 import android.graphics.Typeface;
@@ -31,17 +28,12 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import androidx.core.app.ActivityCompat;
-import androidx.core.app.NotificationCompat;
-import androidx.core.app.NotificationManagerCompat;
-
 import eu.mrogalski.android.TimeFormat;
 import eu.mrogalski.android.Views;
 
 public class SaidItFragment extends Fragment {
 
     private static final String TAG = SaidItFragment.class.getSimpleName();
-    private static final String YOUR_NOTIFICATION_CHANNEL_ID = "SaidItServiceChannel";
     private Button record_pause_button;
     private Button listenButton;
 
@@ -76,10 +68,6 @@ public class SaidItFragment extends Fragment {
         final Activity activity = getActivity();
         assert activity != null;
         Intent serviceIntent = new Intent(activity, SaidItService.class);
-        if (activity.getSharedPreferences(SaidIt.PACKAGE_NAME, Context.MODE_PRIVATE)
-                .getBoolean(SaidIt.AUDIO_MEMORY_ENABLED_KEY, true)) {
-            activity.startForegroundService(serviceIntent);
-        }
         activity.bindService(serviceIntent, echoConnection, Context.BIND_AUTO_CREATE);
     }
 
@@ -128,6 +116,7 @@ public class SaidItFragment extends Fragment {
                 return;
             }
             echo = typedBinder.getService();
+            echo.ensureListeningIfEnabled();
             getView().postOnAnimation(updater);
         }
 
@@ -440,43 +429,6 @@ public class SaidItFragment extends Fragment {
                     return 60 * 60 * 24 * 365;
             }
             return 0;
-        }
-    }
-
-    static Notification buildNotificationForFile(Context context, RecordingStorage.SavedRecording recording) {
-        Intent intent = new Intent(Intent.ACTION_VIEW);
-        intent.setDataAndType(recording.uri, recording.mimeType);
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); // Grant read permission to the receiving app
-
-        PendingIntent pendingIntent = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE);
-
-        NotificationCompat.Builder notificationBuilder = new NotificationCompat.Builder(context, YOUR_NOTIFICATION_CHANNEL_ID)
-                .setContentTitle(context.getString(R.string.recording_saved))
-                .setContentText(recording.displayName)
-                .setSmallIcon(R.drawable.ic_stat_notify_recorded)
-                .setTicker(recording.displayName)
-                .setContentIntent(pendingIntent)
-                .setAutoCancel(true);
-        notificationBuilder.setPriority(NotificationCompat.PRIORITY_DEFAULT);
-        notificationBuilder.setCategory(NotificationCompat.CATEGORY_MESSAGE);
-        return notificationBuilder.build();
-    }
-
-    static class NotifyFileReceiver implements SaidItService.WavFileReceiver {
-
-        private Context context;
-
-        public NotifyFileReceiver(Context context) {
-            this.context = context;
-        }
-
-        @Override
-        public void fileReady(final RecordingStorage.SavedRecording recording, float runtime) {
-            NotificationManagerCompat notificationManager = NotificationManagerCompat.from(context);
-            if (ActivityCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                return;
-            }
-            notificationManager.notify(43, buildNotificationForFile(context, recording));
         }
     }
 
