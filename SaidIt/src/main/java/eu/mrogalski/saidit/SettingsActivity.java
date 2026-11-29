@@ -117,18 +117,18 @@ public class SettingsActivity extends Activity {
     }
 
     private void updateQualityButtons(long memoryBytes) {
-        int lowRate = AudioPreset.OPUS_16K.resolveSampleRate();
+        int lowRate = AudioPreset.OPUS_20K.resolveSampleRate();
         int highRate = AudioPreset.OPUS_64K.resolveSampleRate();
         int rawRate = AudioPreset.WAV_48K.resolveSampleRate();
 
-        String lowDur = TimeFormat.shortDuration(memoryBytes / AudioPreset.OPUS_16K.estimatedBytesPerSecond(lowRate));
+        String lowDur = TimeFormat.shortDuration(memoryBytes / AudioPreset.OPUS_20K.estimatedBytesPerSecond(lowRate));
         String highDur = TimeFormat.shortDuration(memoryBytes / AudioPreset.OPUS_64K.estimatedBytesPerSecond(highRate));
         String rawDur = TimeFormat.shortDuration(memoryBytes / AudioPreset.WAV_48K.estimatedBytesPerSecond(rawRate));
 
         String rawTop = (rawRate == 44100) ? "WAV 44.1 kHz" : "WAV 48 kHz";
 
         ((Button) findViewById(R.id.quality_low)).setText(
-                formatQualityButtonText("OPUS 16 kbps", getString(R.string.quality_low), lowDur));
+                formatQualityButtonText("OPUS 20 kbps", getString(R.string.quality_low), lowDur));
         ((Button) findViewById(R.id.quality_high)).setText(
                 formatQualityButtonText("OPUS 64 kbps", getString(R.string.quality_high), highDur));
         ((Button) findViewById(R.id.quality_raw)).setText(
@@ -170,7 +170,7 @@ public class SettingsActivity extends Activity {
 
         AudioPreset preset = (service != null) ? service.getAudioPreset() : AudioPreset.DEFAULT;
         int qualityIndex;
-        if (preset == AudioPreset.OPUS_16K) qualityIndex = 1;
+        if (preset == AudioPreset.OPUS_20K) qualityIndex = 1;
         else if (preset == AudioPreset.OPUS_64K) qualityIndex = 2;
         else qualityIndex = 3;
         highlightButton(R.id.quality_low, R.id.quality_high, R.id.quality_raw, qualityIndex);
@@ -299,7 +299,7 @@ public class SettingsActivity extends Activity {
         root.findViewById(R.id.memory_medium).setOnClickListener(memoryClickListener);
         root.findViewById(R.id.memory_high).setOnClickListener(memoryClickListener);
 
-        initQualityButton(root, R.id.quality_low, AudioPreset.OPUS_16K);
+        initQualityButton(root, R.id.quality_low, AudioPreset.OPUS_20K);
         initQualityButton(root, R.id.quality_high, AudioPreset.OPUS_64K);
         initQualityButton(root, R.id.quality_raw, AudioPreset.WAV_48K);
 

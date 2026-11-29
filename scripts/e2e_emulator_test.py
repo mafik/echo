@@ -720,7 +720,7 @@ def main() -> None:
         q_high = wait_for_node(resource_id=f"{PKG}:id/quality_high", timeout=10).attrib.get("text", "")
         q_raw = wait_for_node(resource_id=f"{PKG}:id/quality_raw", timeout=10).attrib.get("text", "")
         log(f"Quality buttons:\n  low={q_low!r}\n  high={q_high!r}\n  raw={q_raw!r}")
-        if "OPUS 16 kbps" not in q_low or "LOW" not in q_low:
+        if "OPUS 20 kbps" not in q_low or "LOW" not in q_low:
             raise AssertionError(f"Unexpected quality_low text: {q_low!r}")
         if "OPUS 64 kbps" not in q_high or "HIGH" not in q_high:
             raise AssertionError(f"Unexpected quality_high text: {q_high!r}")
@@ -792,12 +792,12 @@ def main() -> None:
         if ".nomedia" not in saf_entries:
             raise AssertionError(f"Expected exact '.nomedia' file in SAF folder {saf_disk_dir}, got:\n{saf_ls}")
 
-        # Switch quality to OPUS 16 kbps (LOW) so post-reboot recording exercises the 16 kbps Opus preset too!
+        # Switch quality to OPUS 20 kbps (LOW) so post-reboot recording exercises the 20 kbps Opus preset too!
         root = dump_ui_xml()
         if find_node(root, resource_id=f"{PKG}:id/quality_low") is None:
             adb_shell("input swipe 540 600 540 1600 300")
             time.sleep(1)
-        log("Switching quality preset to OPUS 16 kbps (LOW) for post-reboot test...")
+        log("Switching quality preset to OPUS 20 kbps (LOW) for post-reboot test...")
         tap_node(resource_id=f"{PKG}:id/quality_low", timeout=15)
         time.sleep(2)
 
@@ -867,8 +867,8 @@ def main() -> None:
                 f"Logcat indicates background microphone access denial for Echo after boot: {denial_lines}"
             )
 
-        # 6. Wait ~1 minute after restart while Echo records in the background (880 Hz tone, OPUS 16 kbps)
-        log(f"Waiting {POST_REBOOT_RECORD_SECONDS}s after reboot while Echo records in background (880 Hz tone, OPUS 16 kbps)...")
+        # 6. Wait ~1 minute after restart while Echo records in the background (880 Hz tone, OPUS 20 kbps)
+        log(f"Waiting {POST_REBOOT_RECORD_SECONDS}s after reboot while Echo records in background (880 Hz tone, OPUS 20 kbps)...")
         time.sleep(POST_REBOOT_RECORD_SECONDS)
 
         # Open Echo to save the post-reboot clip into the persisted SAF folder!
@@ -905,7 +905,7 @@ def main() -> None:
         time.sleep(1)
         screencap("4.png")
 
-        # 8. Pull all three recordings (Opus 64k MediaStore, Opus 16k SAF post-reboot, WAV 48k SAF) and verify non-silence
+        # 8. Pull all three recordings (Opus 64k MediaStore, Opus 20k SAF post-reboot, WAV 48k SAF) and verify non-silence
         log(f"Listing saved files in {default_disk_dir} and {saf_disk_dir}...")
         log(adb_shell(f"ls -la '{default_disk_dir}'", check=False))
         log(adb_shell(f"ls -la '{saf_disk_dir}'", check=False))
@@ -919,7 +919,7 @@ def main() -> None:
 
         report = {
             "biology_101_opus_64k": analyze_ogg_opus(bio_ogg, min_duration_sec=110.0, expected_freq_hz=440.0),
-            "restarted_opus_16k": analyze_ogg_opus(res_ogg, min_duration_sec=50.0, expected_freq_hz=880.0),
+            "restarted_opus_20k": analyze_ogg_opus(res_ogg, min_duration_sec=50.0, expected_freq_hz=880.0),
             "raw_check_wav_48k": analyze_wav(raw_wav, min_duration_sec=3.0, expected_freq_hz=880.0),
             "grpc_packets_sent": grpc_tone.packets_sent,
             "grpc_errors": grpc_tone.errors,

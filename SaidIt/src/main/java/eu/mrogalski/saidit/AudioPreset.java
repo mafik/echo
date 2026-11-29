@@ -5,7 +5,7 @@ import android.media.AudioFormat;
 import android.media.AudioRecord;
 
 public enum AudioPreset {
-    OPUS_16K("opus_16k", true, 16000, 16000, ".ogg", "audio/ogg"),
+    OPUS_20K("opus_20k", true, 16000, 20000, ".ogg", "audio/ogg"),
     OPUS_64K("opus_64k", true, 48000, 64000, ".ogg", "audio/ogg"),
     WAV_48K("wav_48k", false, 48000, 48000 * 16, ".wav", "audio/wav");
 
@@ -30,6 +30,9 @@ public enum AudioPreset {
     public static AudioPreset fromPreferences(SharedPreferences preferences) {
         String id = preferences.getString(SaidIt.AUDIO_PRESET_KEY, null);
         if (id != null) {
+            if ("opus_16k".equals(id)) {
+                return OPUS_20K;
+            }
             for (AudioPreset preset : values()) {
                 if (preset.id.equals(id)) {
                     return preset;
@@ -39,7 +42,7 @@ public enum AudioPreset {
         if (preferences.contains(SaidIt.SAMPLE_RATE_KEY)) {
             int legacySampleRate = preferences.getInt(SaidIt.SAMPLE_RATE_KEY, 48000);
             if (legacySampleRate <= 8000) {
-                return OPUS_16K;
+                return OPUS_20K;
             } else if (legacySampleRate <= 22050) {
                 return OPUS_64K;
             }
