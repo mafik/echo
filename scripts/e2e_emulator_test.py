@@ -801,6 +801,11 @@ def main() -> None:
         tap_node(resource_id=f"{PKG}:id/quality_low", timeout=15)
         time.sleep(2)
 
+        # Scroll to bottom of Settings to visually verify separator + bottom margin below Return
+        adb_shell("input swipe 540 1600 540 600 300")
+        time.sleep(1)
+        screencap("settings_bottom.png")
+
         try:
             tap_node(resource_id=f"{PKG}:id/settings_return", timeout=10)
         except TimeoutError:

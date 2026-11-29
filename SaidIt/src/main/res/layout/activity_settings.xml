@@ -308,12 +308,15 @@
 
         <Button
             android:id="@+id/settings_return"
-            android:layout_marginBottom="80dp"
             android:layout_gravity="center"
             android:text="@string/settings_return"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             style="@style/Button"/>
+
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="80dp" />
 
     </LinearLayout>
 
