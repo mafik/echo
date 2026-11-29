@@ -1,0 +1,8 @@
+<ul>
+<li>save audio as Opus (.ogg) files</li>
+<li>drop the "All Files Access" permission</li>
+<li>show much less notifications</li>
+<li>option to auto-start recording after a reboot</li>
+<li>automatic filenames when saving</li>
+<li>use 20% more memory in the max setting</li>
+</ul>
