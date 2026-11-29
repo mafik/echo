@@ -642,9 +642,18 @@ def main() -> None:
     adb_shell("settings put global animator_duration_scale 0", check=False)
     adb("emu", "avd", "hostmicoff", check=False)
 
-    default_rel_dir = "Recordings/Echo"
+    api_level_str = adb_shell("getprop ro.build.version.sdk").strip()
+    api_level = int(api_level_str) if api_level_str.isdigit() else 34
+    log(f"Detected emulator Android API level: {api_level}")
+
+    if api_level >= 31:
+        default_parent_dir = "Recordings"
+    else:
+        default_parent_dir = "Music"
+    default_rel_dir = f"{default_parent_dir}/Echo"
     default_disk_dir = f"/sdcard/{default_rel_dir}"
-    saf_rel_dir = "Recordings/Echo/EchoCustom"
+    saf_chain = [default_parent_dir, "Echo", "EchoCustom"]
+    saf_rel_dir = "/".join(saf_chain)
     saf_disk_dir = f"/sdcard/{saf_rel_dir}"
 
     try:
@@ -670,9 +679,16 @@ def main() -> None:
         time.sleep(3)
         assert_mic_fgs_running("initial launch")
         notif_list = adb_shell("cmd notification list", check=False)
-        log(f"Active notifications after initial launch:\n{notif_list.strip()}")
-        if PKG in notif_list:
-            raise AssertionError(f"Expected zero visible notifications from {PKG} on Android 14, got:\n{notif_list}")
+        log(f"Active notifications after initial launch (API {api_level}):\n{notif_list.strip()}")
+        if api_level >= 33:
+            if PKG in notif_list:
+                raise AssertionError(f"Expected zero visible notifications from {PKG} on Android 13+, got:\n{notif_list}")
+        else:
+            notif_dump = adb_shell("dumpsys notification --noredact", check=False)
+            if "EchoBackgroundListeningChannel" not in notif_dump:
+                raise AssertionError("Expected EchoBackgroundListeningChannel to be created on API < 33")
+            if "SaidItServiceChannel" in notif_dump:
+                raise AssertionError("Legacy SaidItServiceChannel should have been deleted!")
 
         # Start single continuous gRPC injectAudio stream (MODE_UNSPECIFIED, 48 kHz, 440 Hz)
         grpc_tone.start()
@@ -781,11 +797,11 @@ def main() -> None:
             screenshot_name="open_folder_mediastore.png",
         )
 
-        # Exercise SAF folder picker: pre-create EchoCustom inside Recordings/Echo, pick it via DocumentsUI
+        # Exercise SAF folder picker: pre-create EchoCustom inside default_rel_dir, pick it via DocumentsUI
         adb_shell(f"mkdir -p '{saf_disk_dir}'")
         log("Tapping storage_change_folder icon button to open SAF folder picker...")
         tap_node(resource_id=f"{PKG}:id/storage_change_folder", timeout=15)
-        select_saf_folder_in_picker(["Recordings", "Echo", "EchoCustom"])
+        select_saf_folder_in_picker(saf_chain)
 
         # Verify Settings updated to show custom SAF folder and .nomedia was created
         expected_saf_text = f"New recordings will be saved to {saf_rel_dir}"
@@ -825,9 +841,10 @@ def main() -> None:
         log(f"Pre-reboot foreground entry count: {len(fg_entries)}")
         if len(fg_entries) != 1:
             raise AssertionError(f"Expected exactly 1 startForeground call before reboot, got {len(fg_entries)}:\n{fg_entries}")
-        notif_after_settings = adb_shell("cmd notification list", check=False)
-        if PKG in notif_after_settings:
-            raise AssertionError(f"Expected zero visible notifications from {PKG} after Settings/preset switch, got:\n{notif_after_settings}")
+        if api_level >= 33:
+            notif_after_settings = adb_shell("cmd notification list", check=False)
+            if PKG in notif_after_settings:
+                raise AssertionError(f"Expected zero visible notifications from {PKG} after Settings/preset switch, got:\n{notif_after_settings}")
 
         # 5. Switch continuous tone to 880 Hz and gracefully reboot the emulator
         # AOSP UriGrantsManagerService persists urigrants.xml on a 10-second delayed Handler message

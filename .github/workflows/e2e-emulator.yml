@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
 
 jobs:
-  e2e-test:
+  build-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -19,11 +19,6 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
       - name: Build debug APK
         run: bash ./gradlew assembleDebug --no-daemon
 
@@ -34,6 +29,37 @@ jobs:
           path: SaidIt/build/outputs/apk/debug/SaidIt-debug.apk
           retention-days: 14
 
+  e2e-test:
+    needs: build-apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api_level: 30
+            label: Android 11 (API 30)
+            system_image: system-images;android-30;google_apis;x86_64
+          - api_level: 34
+            label: Android 14 (API 34)
+            system_image: system-images;android-34;google_apis;x86_64
+    name: E2E (${{ matrix.label }})
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download debug APK
+        uses: actions/download-artifact@v4
+        with:
+          name: echo-debug-apk
+          path: SaidIt/build/outputs/apk/debug
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Enable KVM permissions
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -41,13 +67,13 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           ls -la /dev/kvm
 
-      - name: Install Android 14 emulator and system image
+      - name: Install ${{ matrix.label }} emulator and system image
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
             "platform-tools" \
             "emulator" \
-            "system-images;android-34;google_apis;x86_64"
+            "${{ matrix.system_image }}"
 
       - name: Install Python UI & gRPC audio dependencies
         run: |
@@ -59,20 +85,22 @@ jobs:
             --grpc_python_out=scripts \
             "$ANDROID_HOME/emulator/lib/emulator_controller.proto"
 
-      - name: Create and launch Android 14 AVD with gRPC audio enabled
+      - name: Create and launch ${{ matrix.label }} AVD with gRPC audio enabled
         env:
           ANDROID_AVD_HOME: ${{ runner.temp }}/avd
+          AVD_NAME: echo_api${{ matrix.api_level }}
+          SYS_IMG: ${{ matrix.system_image }}
         run: |
           mkdir -p "$ANDROID_AVD_HOME"
           echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
             --force \
-            --name echo_api34 \
-            --package "system-images;android-34;google_apis;x86_64" \
+            --name "$AVD_NAME" \
+            --package "$SYS_IMG" \
             --device "pixel_6"
 
-          AVD_CONFIG="$ANDROID_AVD_HOME/echo_api34.avd/config.ini"
+          AVD_CONFIG="$ANDROID_AVD_HOME/${AVD_NAME}.avd/config.ini"
           if [ ! -f "$AVD_CONFIG" ]; then
-            AVD_CONFIG=$(find "$HOME" "$RUNNER_TEMP" -path "*/echo_api34.avd/config.ini" 2>/dev/null | head -n 1)
+            AVD_CONFIG=$(find "$HOME" "$RUNNER_TEMP" -path "*/${AVD_NAME}.avd/config.ini" 2>/dev/null | head -n 1)
           fi
           echo "Using AVD config: $AVD_CONFIG"
           test -f "$AVD_CONFIG"
@@ -90,7 +118,7 @@ jobs:
 
           mkdir -p e2e-artifacts
           nohup "$ANDROID_HOME/emulator/emulator" \
-            -avd echo_api34 \
+            -avd "$AVD_NAME" \
             -no-window \
             -no-snapshot \
             -no-boot-anim \
@@ -117,6 +145,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-test-artifacts
+          name: e2e-test-artifacts-api${{ matrix.api_level }}
           path: e2e-artifacts/
           retention-days: 14
