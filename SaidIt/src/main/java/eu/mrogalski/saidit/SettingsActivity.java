@@ -97,6 +97,18 @@ public class SettingsActivity extends Activity {
         return mem;
     }
 
+    private static long getLowMemoryBytes(long maxMemory) {
+        return maxMemory / 4;
+    }
+
+    private static long getMediumMemoryBytes(long maxMemory) {
+        return maxMemory / 2;
+    }
+
+    private static long getHighMemoryBytes(long maxMemory) {
+        return (long) (maxMemory * 0.90);
+    }
+
     private void syncUI() {
         if (service == null) {
             return;
@@ -105,9 +117,9 @@ public class SettingsActivity extends Activity {
         System.out.println("maxMemory = " + maxMemory);
         System.out.println("totalMemory = " + Runtime.getRuntime().totalMemory());
 
-        ((Button) findViewById(R.id.memory_low)).setText(StringFormat.shortFileSize(maxMemory / 4));
-        ((Button) findViewById(R.id.memory_medium)).setText(StringFormat.shortFileSize(maxMemory / 2));
-        ((Button) findViewById(R.id.memory_high)).setText(StringFormat.shortFileSize((long) (maxMemory * 0.90)));
+        ((Button) findViewById(R.id.memory_low)).setText(StringFormat.shortFileSize(getLowMemoryBytes(maxMemory)));
+        ((Button) findViewById(R.id.memory_medium)).setText(StringFormat.shortFileSize(getMediumMemoryBytes(maxMemory)));
+        ((Button) findViewById(R.id.memory_high)).setText(StringFormat.shortFileSize(getHighMemoryBytes(maxMemory)));
 
         long effectiveMemory = getEffectiveMemoryBytes();
         TimeFormat.naturalLanguage(getResources(), service.getBytesToSeconds() * effectiveMemory, timeFormatResult);
@@ -165,8 +177,16 @@ public class SettingsActivity extends Activity {
 
     void highlightButtons() {
         final long maxMemory = Runtime.getRuntime().maxMemory();
+        final long effectiveMemory = getEffectiveMemoryBytes();
 
-        int button = (int) (getEffectiveMemoryBytes() / (maxMemory / 4)); // 1 - memory_low; 2 - memory_medium; 3 - memory_high
+        int button;
+        if (effectiveMemory < (getLowMemoryBytes(maxMemory) + getMediumMemoryBytes(maxMemory)) / 2) {
+            button = 1;
+        } else if (effectiveMemory < (getMediumMemoryBytes(maxMemory) + getHighMemoryBytes(maxMemory)) / 2) {
+            button = 2;
+        } else {
+            button = 3;
+        }
         highlightButton(R.id.memory_low, R.id.memory_medium, R.id.memory_high, button);
 
         AudioPreset preset = (service != null) ? service.getAudioPreset() : AudioPreset.DEFAULT;
@@ -370,7 +390,7 @@ public class SettingsActivity extends Activity {
         @Override
         public void onClick(View v) {
             if (service == null) return;
-            final long memory = getMultiplier(v) * Runtime.getRuntime().maxMemory() / 4;
+            final long memory = getTargetMemoryBytes(v);
             dialog.show(getFragmentManager(), "Preparing memory");
 
             new Handler().post(new Runnable() {
@@ -388,13 +408,14 @@ public class SettingsActivity extends Activity {
             });
         }
 
-        private int getMultiplier(View button) {
+        private long getTargetMemoryBytes(View button) {
+            final long maxMemory = Runtime.getRuntime().maxMemory();
             switch (button.getId()) {
-                case R.id.memory_high: return 3;
-                case R.id.memory_medium: return 2;
-                case R.id.memory_low: return 1;
+                case R.id.memory_high: return getHighMemoryBytes(maxMemory);
+                case R.id.memory_medium: return getMediumMemoryBytes(maxMemory);
+                case R.id.memory_low: return getLowMemoryBytes(maxMemory);
             }
-            return 0;
+            return getLowMemoryBytes(maxMemory);
         }
     }
 
