@@ -8,7 +8,7 @@ import android.content.ServiceConnection;
 import android.content.SharedPreferences;
 import android.content.res.AssetManager;
 import android.content.res.Resources;
-import android.graphics.Rect;
+import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
@@ -26,6 +26,7 @@ import android.text.style.TypefaceSpan;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -285,13 +286,15 @@ public class SettingsActivity extends Activity {
 
         final LinearLayout settingsLayout = (LinearLayout) root.findViewById(R.id.settings_layout);
 
-        final FrameLayout myFrameLayout = new FrameLayout(this) {
+        final FrameLayout myFrameLayout = new FrameLayout(this);
+        myFrameLayout.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
-            protected boolean fitSystemWindows(Rect insets) {
-                settingsLayout.setPadding(insets.left, insets.top, insets.right, insets.bottom);
-                return true;
+            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+                settingsLayout.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return insets;
             }
-        };
+        });
 
         myFrameLayout.addView(root);
 

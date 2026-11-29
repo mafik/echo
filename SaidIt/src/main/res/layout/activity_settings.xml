@@ -275,7 +275,6 @@
             android:layout_marginLeft="20dp"
             android:layout_marginRight="20dp"
             android:layout_marginTop="10dp"
-            android:layout_marginBottom="10dp"
             android:gravity="center"
             android:orientation="horizontal">
 
@@ -297,10 +296,19 @@
                 android:src="@drawable/ic_action_edit" />
         </LinearLayout>
 
+        <View
+            android:layout_marginLeft="50dp"
+            android:layout_marginRight="50dp"
+            android:layout_marginTop="20dp"
+            android:layout_marginBottom="20dp"
+            android:layout_width="match_parent"
+            android:layerType="software"
+            android:layout_height="7dp"
+            android:background="@drawable/dashed_line" />
+
         <Button
             android:id="@+id/settings_return"
-            android:layout_marginTop="20dp"
-            android:layout_marginBottom="40dp"
+            android:layout_marginBottom="80dp"
             android:layout_gravity="center"
             android:text="@string/settings_return"
             android:layout_width="wrap_content"
