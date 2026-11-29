@@ -19,6 +19,9 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.provider.Settings;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.TypefaceSpan;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
@@ -26,6 +29,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import eu.mrogalski.StringFormat;
 import eu.mrogalski.android.TimeFormat;
@@ -33,10 +37,12 @@ import eu.mrogalski.android.Views;
 
 public class SettingsActivity extends Activity {
     static final String TAG = SettingsActivity.class.getSimpleName();
+    private static final int REQUEST_CODE_OPEN_DOCUMENT_TREE = 1001;
     private final MemoryOnClickListener memoryClickListener = new MemoryOnClickListener();
     private final QualityOnClickListener qualityClickListener = new QualityOnClickListener();
     private final AutostartOnClickListener autostartClickListener = new AutostartOnClickListener();
 
+    private Typeface robotoCondensedBold;
 
     final WorkingDialog dialog = new WorkingDialog();
 
@@ -51,6 +57,7 @@ public class SettingsActivity extends Activity {
     protected void onResume() {
         super.onResume();
         syncAutostartUI();
+        syncStorageUI();
     }
 
     @Override
@@ -131,6 +138,38 @@ public class SettingsActivity extends Activity {
         }
     }
 
+    private void syncStorageUI() {
+        final TextView folderText = (TextView) findViewById(R.id.storage_folder_text);
+        if (folderText == null) {
+            return;
+        }
+        String folderPath = RecordingStorage.getDisplayDirectory(this);
+        String fullText = getString(R.string.storage_folder_description, folderPath);
+        SpannableStringBuilder ssb = new SpannableStringBuilder(fullText);
+        int start = fullText.indexOf(folderPath);
+        if (start >= 0 && robotoCondensedBold != null) {
+            ssb.setSpan(new TypefaceSpan(robotoCondensedBold), start, start + folderPath.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        folderText.setText(ssb);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_CODE_OPEN_DOCUMENT_TREE && resultCode == RESULT_OK && data != null) {
+            Uri treeUri = data.getData();
+            if (treeUri != null) {
+                try {
+                    RecordingStorage.setCustomTreeUri(this, treeUri);
+                } catch (SecurityException e) {
+                    Log.e(TAG, "Failed to persist SAF folder permission for " + treeUri, e);
+                    Toast.makeText(this, R.string.cannot_open_folder, Toast.LENGTH_SHORT).show();
+                }
+                syncStorageUI();
+            }
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -140,7 +179,7 @@ public class SettingsActivity extends Activity {
 
         final float density = resources.getDisplayMetrics().density;
 
-        final Typeface robotoCondensedBold = Typeface.createFromAsset(assets,"RobotoCondensedBold.ttf");
+        robotoCondensedBold = Typeface.createFromAsset(assets,"RobotoCondensedBold.ttf");
         final Typeface robotoCondensedRegular = Typeface.createFromAsset(assets, "RobotoCondensed-Regular.ttf");
 
         final ViewGroup root = (ViewGroup) getLayoutInflater().inflate(R.layout.activity_settings, null);
@@ -196,12 +235,34 @@ public class SettingsActivity extends Activity {
         root.findViewById(R.id.autostart_off).setOnClickListener(autostartClickListener);
         root.findViewById(R.id.autostart_on).setOnClickListener(autostartClickListener);
 
+        root.findViewById(R.id.storage_open_folder).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                RecordingStorage.openFolder(SettingsActivity.this, RecordingStorage.getCurrentFolderUri(SettingsActivity.this));
+            }
+        });
+
+        root.findViewById(R.id.storage_change_folder).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    startActivityForResult(
+                            RecordingStorage.createOpenDocumentTreeIntent(SettingsActivity.this),
+                            REQUEST_CODE_OPEN_DOCUMENT_TREE);
+                } catch (android.content.ActivityNotFoundException e) {
+                    Log.w(TAG, "Document tree picker activity not found", e);
+                    Toast.makeText(SettingsActivity.this, R.string.cannot_open_folder, Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+
         //debugPrintCodecs();
 
         dialog.setDescriptionStringId(R.string.work_preparing_memory);
 
         setContentView(myFrameLayout);
         syncAutostartUI();
+        syncStorageUI();
     }
 
     private void debugPrintCodecs() {

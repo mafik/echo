@@ -124,6 +124,10 @@
     <string name="autostart_description_needs_overlay">Przyznaj brakujące uprawnienie jeśli chcesz, żeby Echo startowało automatycznie. Normalnie Android zabrania nagrywania dźwięku przy starcie, ale uprawnienie \"Wyświetlaj nad innymi aplikacjami\" pozwala to obejść. Po kliknięciu WŁĄCZONE wyświetli ci się okienko gdzie będziesz musiał(a) przyznać to uprawnienie.</string>
     <string name="boot_resume_notification_title">Echo zatrzymane po restarcie</string>
     <string name="boot_resume_notification_text">Dotknij, aby wznowić nasłuchiwanie</string>
+    <string name="storage_folder_description">Nowe nagrania będą zapisywane w %1$s</string>
+    <string name="open_folder">Otwórz folder</string>
+    <string name="change_folder">Zmień folder</string>
+    <string name="cannot_open_folder">Nie udało się otworzyć folderu</string>
     <string name="settings_return">Powrót</string>
 
     <!-- Others -->
@@ -139,5 +143,5 @@
     <string name="file_already_exists">Plik o tej nazwie już istnieje</string>
     <string name="rename_failed">Nie udało się zmienić nazwy pliku</string>
     <string name="permission_required">Wymagane pozwolenie</string>
-    <string name="permission_required_message">Echo aplikacja wymaga pozwolenia na nagrywanie i zapisywanie dźwięku. Proszę włączyć to w ustawieniach.</string>
+    <string name="permission_required_message">Aplikacja Echo wymaga pozwolenia na nagrywanie dźwięku. Proszę włączyć je w ustawieniach.</string>
 </resources>

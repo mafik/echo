@@ -225,6 +225,42 @@
             android:layout_height="wrap_content"
             android:text="@string/autostart_description_off"/>
 
+        <TextView
+            android:id="@+id/storage_folder_text"
+            android:layout_marginTop="24dp"
+            android:layout_marginLeft="20dp"
+            android:layout_marginRight="20dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"/>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="20dp"
+            android:layout_marginRight="20dp"
+            android:layout_marginTop="10dp"
+            android:layout_marginBottom="10dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/storage_open_folder"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/white_button"
+                android:contentDescription="@string/open_folder"
+                android:src="@drawable/ic_action_collection" />
+
+            <ImageButton
+                android:id="@+id/storage_change_folder"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="10dp"
+                android:background="@drawable/white_button"
+                android:contentDescription="@string/change_folder"
+                android:src="@drawable/ic_action_edit" />
+        </LinearLayout>
+
         <Button
             android:id="@+id/settings_return"
             android:layout_marginTop="20dp"

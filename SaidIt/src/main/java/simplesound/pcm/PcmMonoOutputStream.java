@@ -37,6 +37,11 @@ public class PcmMonoOutputStream extends OutputStream implements Closeable {
         dos.write(Bytes.toByteArray(ints, ints.length, format.getBytePerSample(), format.isBigEndian()));
     }
 
+    @Override
+    public void flush() throws IOException {
+        dos.flush();
+    }
+
     public void close() {
         IOs.closeSilently(dos);
     }

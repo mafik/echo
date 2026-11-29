@@ -34,9 +34,6 @@ import android.widget.TextView;
 import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
-import androidx.core.content.FileProvider;
-
-import java.io.File;
 
 import eu.mrogalski.android.TimeFormat;
 import eu.mrogalski.android.Views;
@@ -446,19 +443,18 @@ public class SaidItFragment extends Fragment {
         }
     }
 
-    static Notification buildNotificationForFile(Context context, File outFile) {
+    static Notification buildNotificationForFile(Context context, RecordingStorage.SavedRecording recording) {
         Intent intent = new Intent(Intent.ACTION_VIEW);
-        Uri fileUri = FileProvider.getUriForFile(context, context.getApplicationContext().getPackageName() + ".provider", outFile);
-        intent.setDataAndType(fileUri, "audio/wav");
+        intent.setDataAndType(recording.uri, "audio/wav");
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); // Grant read permission to the receiving app
 
         PendingIntent pendingIntent = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE);
 
         NotificationCompat.Builder notificationBuilder = new NotificationCompat.Builder(context, YOUR_NOTIFICATION_CHANNEL_ID)
                 .setContentTitle(context.getString(R.string.recording_saved))
-                .setContentText(outFile.getName())
+                .setContentText(recording.displayName)
                 .setSmallIcon(R.drawable.ic_stat_notify_recorded)
-                .setTicker(outFile.getName())
+                .setTicker(recording.displayName)
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true);
         notificationBuilder.setPriority(NotificationCompat.PRIORITY_DEFAULT);
@@ -475,19 +471,12 @@ public class SaidItFragment extends Fragment {
         }
 
         @Override
-        public void fileReady(final File file, float runtime) {
+        public void fileReady(final RecordingStorage.SavedRecording recording, float runtime) {
             NotificationManagerCompat notificationManager = NotificationManagerCompat.from(context);
             if (ActivityCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                // TODO: Consider calling
-                //    ActivityCompat#requestPermissions
-                // here to request the missing permissions, and then overriding
-                //   public void onRequestPermissionsResult(int requestCode, String[] permissions,
-                //                                          int[] grantResults)
-                // to handle the case where the user grants the permission. See the documentation
-                // for ActivityCompat#requestPermissions for more details.
                 return;
             }
-            notificationManager.notify(43, buildNotificationForFile(context, file));
+            notificationManager.notify(43, buildNotificationForFile(context, recording));
         }
     }
 
@@ -500,13 +489,13 @@ public class SaidItFragment extends Fragment {
         }
 
         @Override
-        public void fileReady(final File file, final float runtime) {
+        public void fileReady(final RecordingStorage.SavedRecording recording, final float runtime) {
             activity.runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
                     if (!activity.isFinishing() && !activity.isDestroyed()) {
                         new RecordingDoneDialog()
-                                .setFile(file)
+                                .setRecording(recording)
                                 .setRuntime(runtime)
                                 .show(activity.getFragmentManager(), "Recording Done");
                     }
