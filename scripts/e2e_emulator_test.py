@@ -236,7 +236,7 @@ def parse_bounds_center(bounds_str: str):
     return (x1 + x2) // 2, (y1 + y2) // 2
 
 
-def find_node(root: ET.Element, resource_id: str = None, text: str = None, text_contains: str = None):
+def find_node(root: ET.Element, resource_id: str = None, text: str = None, text_contains: str = None, content_desc: str = None):
     for node in root.iter("node"):
         if resource_id and node.attrib.get("resource-id") != resource_id:
             continue
@@ -245,11 +245,13 @@ def find_node(root: ET.Element, resource_id: str = None, text: str = None, text_
             continue
         if text_contains is not None and text_contains.lower() not in node_text.lower():
             continue
+        if content_desc is not None and content_desc.lower() not in node.attrib.get("content-desc", "").lower():
+            continue
         return node
     return None
 
 
-def wait_for_node(resource_id: str = None, text: str = None, text_contains: str = None, timeout: int = 30) -> ET.Element:
+def wait_for_node(resource_id: str = None, text: str = None, text_contains: str = None, content_desc: str = None, timeout: int = 30) -> ET.Element:
     deadline = time.time() + timeout
     last_xml = None
     while time.time() < deadline:
@@ -265,7 +267,7 @@ def wait_for_node(resource_id: str = None, text: str = None, text_contains: str 
                 adb_shell(f"input tap {cx} {cy}", check=False)
                 time.sleep(1)
                 continue
-            node = find_node(root, resource_id=resource_id, text=text, text_contains=text_contains)
+            node = find_node(root, resource_id=resource_id, text=text, text_contains=text_contains, content_desc=content_desc)
             if node is not None:
                 return node
         except Exception as e:
@@ -275,14 +277,14 @@ def wait_for_node(resource_id: str = None, text: str = None, text_contains: str 
         (OUT_DIR / "last_ui_dump.xml").write_text(ET.tostring(last_xml, encoding="unicode"))
     screencap("failure_screen.png")
     raise TimeoutError(
-        f"Timed out waiting for node (resource_id={resource_id}, text={text}, text_contains={text_contains})"
+        f"Timed out waiting for node (resource_id={resource_id}, text={text}, text_contains={text_contains}, content_desc={content_desc})"
     )
 
 
-def tap_node(resource_id: str = None, text: str = None, text_contains: str = None, timeout: int = 30) -> None:
-    node = wait_for_node(resource_id=resource_id, text=text, text_contains=text_contains, timeout=timeout)
+def tap_node(resource_id: str = None, text: str = None, text_contains: str = None, content_desc: str = None, timeout: int = 30) -> None:
+    node = wait_for_node(resource_id=resource_id, text=text, text_contains=text_contains, content_desc=content_desc, timeout=timeout)
     cx, cy = parse_bounds_center(node.attrib["bounds"])
-    log(f"Tapping node (id={node.attrib.get('resource-id')}, text={node.attrib.get('text')!r}) at ({cx}, {cy})")
+    log(f"Tapping node (id={node.attrib.get('resource-id')}, text={node.attrib.get('text')!r}, desc={node.attrib.get('content-desc')!r}) at ({cx}, {cy})")
     adb_shell(f"input tap {cx} {cy}")
 
 
@@ -307,8 +309,8 @@ def assert_mic_fgs_running(context_label: str) -> str:
     return dump
 
 
-def save_clip(clip_name: str, capture_dialog_screenshot: str = None) -> None:
-    log(f"Dumping clip with automatic filename, then renaming to '{clip_name}.wav'...")
+def save_clip(clip_name: str, expected_dir: str, capture_dialog_screenshot: str = None) -> None:
+    log(f"Dumping clip with automatic filename, then renaming to '{clip_name}.wav' (expected dir: {expected_dir})...")
     tap_node(resource_id=f"{PKG}:id/record_last_max")
 
     # RecordingDoneDialog must open immediately with an automatic "Echo - ....wav" filename (no pre-save prompt)
@@ -318,7 +320,13 @@ def save_clip(clip_name: str, capture_dialog_screenshot: str = None) -> None:
     if not (auto_name.startswith("Echo - ") and auto_name.endswith(".wav")):
         raise AssertionError(f"Expected automatic 'Echo - ...wav' filename, got {auto_name!r}")
 
-    # Rename using the new button next to the filename in RecordingDoneDialog
+    dir_node = wait_for_node(resource_id=f"{PKG}:id/recording_done_dirname", timeout=10)
+    shown_dir = dir_node.attrib.get("text", "")
+    log(f"RecordingDoneDialog displayed directory: {shown_dir!r}")
+    if shown_dir != expected_dir:
+        raise AssertionError(f"Expected directory {expected_dir!r} in RecordingDoneDialog, got {shown_dir!r}")
+
+    # Rename using the pencil icon button next to the filename in RecordingDoneDialog
     tap_node(resource_id=f"{PKG}:id/recording_done_rename")
     wait_for_node(resource_id=f"{PKG}:id/recording_name", timeout=20)
     d = get_u2_device()
@@ -343,7 +351,89 @@ def save_clip(clip_name: str, capture_dialog_screenshot: str = None) -> None:
     time.sleep(1)
 
 
-def verify_long_press_recording_no_progress_dialog() -> None:
+def find_node_by_id_suffix(root: ET.Element, id_suffix: str):
+    for node in root.iter("node"):
+        if node.attrib.get("resource-id", "").endswith(id_suffix):
+            return node
+    return None
+
+
+def select_saf_folder_in_picker(folder_chain) -> None:
+    """Navigate Android DocumentsUI (ACTION_OPEN_DOCUMENT_TREE) into folder_chain and confirm."""
+    log(f"Waiting for DocumentsUI folder picker to select {'/'.join(folder_chain)}...")
+    time.sleep(2)
+    target_leaf = folder_chain[-1]
+    deadline = time.time() + 45
+
+    while time.time() < deadline:
+        root = dump_ui_xml()
+        dir_list = find_node_by_id_suffix(root, ":id/dir_list")
+        use_btn = find_node(root, text_contains="use this folder")
+
+        # 1. If target_leaf is a folder inside dir_list, enter it
+        if dir_list is not None:
+            leaf_in_list = find_node(dir_list, text=target_leaf)
+            if leaf_in_list is not None:
+                cx, cy = parse_bounds_center(leaf_in_list.attrib["bounds"])
+                log(f"Entering folder {target_leaf!r} from dir_list at ({cx}, {cy})")
+                adb_shell(f"input tap {cx} {cy}")
+                time.sleep(1.5)
+                continue
+
+        # 2. If target_leaf is visible in toolbar/breadcrumb (outside dir_list) and 'Use this folder' is visible, confirm!
+        leaf_anywhere = find_node(root, text=target_leaf)
+        if leaf_anywhere is not None and use_btn is not None:
+            ux, uy = parse_bounds_center(use_btn.attrib["bounds"])
+            log(f"Inside {target_leaf!r}; tapping 'Use this folder' at ({ux}, {uy})")
+            adb_shell(f"input tap {ux} {uy}")
+            time.sleep(1.5)
+            # Confirm the permission dialog ("ALLOW" / android:id/button1)
+            tap_node(resource_id="android:id/button1", timeout=15)
+            time.sleep(1.5)
+            return
+
+        # 3. Otherwise, look for any intermediate folder from folder_chain inside dir_list (deepest first)
+        navigated = False
+        if dir_list is not None:
+            for segment in reversed(folder_chain):
+                seg_node = find_node(dir_list, text=segment)
+                if seg_node is not None:
+                    sx, sy = parse_bounds_center(seg_node.attrib["bounds"])
+                    log(f"Navigating into intermediate folder {segment!r} from dir_list at ({sx}, {sy})")
+                    adb_shell(f"input tap {sx} {sy}")
+                    time.sleep(1.5)
+                    navigated = True
+                    break
+        if navigated:
+            continue
+
+        # 4. If none of the chain folders are in dir_list, open navigation drawer and select internal storage root
+        roots_btn = find_node(root, content_desc="Show roots")
+        if roots_btn is not None:
+            rx, ry = parse_bounds_center(roots_btn.attrib["bounds"])
+            log(f"Opening DocumentsUI roots drawer at ({rx}, {ry})")
+            adb_shell(f"input tap {rx} {ry}")
+            time.sleep(1.5)
+            drawer_root = dump_ui_xml()
+            for candidate in ("sdk_gphone", "Android SDK", "Internal", "AOSP", "Pixel"):
+                storage_node = find_node(drawer_root, text_contains=candidate)
+                if storage_node is not None:
+                    dx, dy = parse_bounds_center(storage_node.attrib["bounds"])
+                    log(f"Selecting internal storage root {storage_node.attrib.get('text')!r} at ({dx}, {dy})")
+                    adb_shell(f"input tap {dx} {dy}")
+                    time.sleep(1.5)
+                    break
+            continue
+
+        time.sleep(1.5)
+
+    root = dump_ui_xml()
+    (OUT_DIR / "saf_picker_timeout_ui.xml").write_text(ET.tostring(root, encoding="unicode"))
+    screencap("saf_picker_timeout.png")
+    raise TimeoutError(f"Failed to select SAF folder {'/'.join(folder_chain)} in DocumentsUI")
+
+
+def verify_long_press_recording_no_progress_dialog(cleanup_dir: str) -> None:
     log("Verifying long-press continuous recording starts without ProgressDialog...")
     btn = wait_for_node(resource_id=f"{PKG}:id/record_last_minute", timeout=20)
     cx, cy = parse_bounds_center(btn.attrib["bounds"])
@@ -363,7 +453,7 @@ def verify_long_press_recording_no_progress_dialog() -> None:
         raise AssertionError(f"Expected automatic 'Echo - ...wav' filename after continuous recording, got {auto_name!r}")
     adb_shell("input keyevent KEYCODE_BACK")
     time.sleep(1)
-    adb_shell(f"rm -f '/sdcard/Music/Echo/{auto_name}'", check=False)
+    adb_shell(f"rm -f '{cleanup_dir}/{auto_name}'", check=False)
 
 
 def analyze_wav(wav_path: Path, min_duration_sec: float, expected_freq_hz: float) -> dict:
@@ -451,20 +541,24 @@ def main() -> None:
     adb_shell("settings put global animator_duration_scale 0", check=False)
     adb("emu", "avd", "hostmicoff", check=False)
 
+    default_rel_dir = "Recordings/Echo"
+    default_disk_dir = f"/sdcard/{default_rel_dir}"
+    saf_rel_dir = "Recordings/Echo/EchoCustom"
+    saf_disk_dir = f"/sdcard/{saf_rel_dir}"
+
     try:
-        # 1. Fresh install
-        log("Performing fresh install of Echo...")
+        # 1. Fresh install — NO storage permissions granted!
+        log("Performing fresh install of Echo (without MANAGE_EXTERNAL_STORAGE)...")
         adb("uninstall", PKG, check=False)
-        adb_shell("rm -rf /sdcard/Music/Echo", check=False)
+        adb_shell("rm -rf /sdcard/Music/Echo /sdcard/Recordings/Echo", check=False)
         adb("install", "-r", str(APK_PATH))
 
-        # Grant runtime & storage permissions required on first launch
-        # (Leave SYSTEM_ALERT_WINDOW ungranted so we test the Settings overlay flow!)
+        # Grant ONLY microphone + notifications (zero storage permissions!)
+        # Leave SYSTEM_ALERT_WINDOW ungranted so we also test the Settings overlay flow.
         adb_shell(f"pm grant {PKG} android.permission.RECORD_AUDIO")
         adb_shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS", check=False)
-        adb_shell(f"appops set {PKG} MANAGE_EXTERNAL_STORAGE allow")
 
-        # Launch Echo for the first time
+        # Launch Echo for the first time — must enter main screen directly without storage permission prompt
         log("Launching SaidItActivity...")
         adb_shell(f"am start -n {ACTIVITY}")
         wait_for_node(resource_id=f"{PKG}:id/listen_button", text="Echo enabled", timeout=30)
@@ -497,10 +591,24 @@ def main() -> None:
         # Screenshot 1: Main screen (Echo enabled) matching fastlane/1.png
         screencap("1.png")
 
-        # 3. Save clip as "Biology 101.wav" and capture Screenshot 2 (Recording ready dialog)
-        save_clip("Biology 101", capture_dialog_screenshot="2.png")
+        # 3. Save clip via default MediaStore (Recordings/Echo) as "Biology 101.wav" and capture Screenshot 2
+        save_clip("Biology 101", expected_dir=default_rel_dir, capture_dialog_screenshot="2.png")
 
-        # 4. Open Settings and enable autostart
+        # Verify MediaStore entry metadata (relative_path=Recordings/Echo/, is_music=0) and no .nomedia in default dir
+        ms_query = adb_shell(
+            "content query --uri content://media/external/audio/media "
+            "--projection _display_name:relative_path:is_music",
+            check=False,
+        )
+        log(f"MediaStore audio query:\n{ms_query.strip()}")
+        if "Biology 101.wav" not in ms_query or "is_music=0" not in ms_query:
+            raise AssertionError(f"Expected Biology 101.wav with is_music=0 in MediaStore, got:\n{ms_query}")
+        default_ls = adb_shell(f"ls -la '{default_disk_dir}'", check=False)
+        log(f"Default MediaStore folder listing ({default_disk_dir}):\n{default_ls.strip()}")
+        if ".nomedia" in default_ls:
+            raise AssertionError(f"Did not expect .nomedia in default MediaStore directory:\n{default_ls}")
+
+        # 4. Open Settings, enable autostart, verify default storage UI, then pick custom SAF folder
         log("Opening SettingsActivity...")
         tap_node(resource_id=f"{PKG}:id/settings_button")
         wait_for_node(resource_id=f"{PKG}:id/autostart_on", timeout=20)
@@ -528,8 +636,39 @@ def main() -> None:
         if desc_text != "Enable if you want Echo to start automatically.":
             raise AssertionError(f"Unexpected autostart description after granting overlay: {desc_text!r}")
 
-        # Screenshot 3: SettingsActivity matching fastlane/3.png
+        # Scroll down if needed so storage section is visible in Settings
+        root = dump_ui_xml()
+        if find_node(root, resource_id=f"{PKG}:id/storage_change_folder") is None:
+            adb_shell("input swipe 540 1600 540 600 300")
+            time.sleep(1)
+
+        storage_text_node = wait_for_node(resource_id=f"{PKG}:id/storage_folder_text", timeout=15)
+        storage_text = storage_text_node.attrib.get("text", "")
+        log(f"Settings default storage folder text: {storage_text!r}")
+        expected_default_text = f"New recordings will be saved to {default_rel_dir}"
+        if storage_text != expected_default_text:
+            raise AssertionError(f"Expected {expected_default_text!r}, got {storage_text!r}")
+
+        # Screenshot 3: SettingsActivity matching fastlane/3.png (showing autostart + storage folder section)
         screencap("3.png")
+
+        # Exercise SAF folder picker: pre-create EchoCustom inside Recordings/Echo, pick it via DocumentsUI
+        adb_shell(f"mkdir -p '{saf_disk_dir}'")
+        log("Tapping storage_change_folder icon button to open SAF folder picker...")
+        tap_node(resource_id=f"{PKG}:id/storage_change_folder", timeout=15)
+        select_saf_folder_in_picker(["Recordings", "Echo", "EchoCustom"])
+
+        # Verify Settings updated to show custom SAF folder and .nomedia was created
+        expected_saf_text = f"New recordings will be saved to {saf_rel_dir}"
+        wait_for_node(resource_id=f"{PKG}:id/storage_folder_text", text=expected_saf_text, timeout=20)
+        log(f"Settings updated storage folder text to: {expected_saf_text!r}")
+        screencap("settings_saf_custom.png")
+
+        saf_ls = adb_shell(f"ls -la '{saf_disk_dir}'", check=False)
+        log(f"Custom SAF folder listing right after selection ({saf_disk_dir}):\n{saf_ls.strip()}")
+        saf_entries = [line.split()[-1] for line in saf_ls.splitlines() if line.strip() and not line.startswith("total")]
+        if ".nomedia" not in saf_entries:
+            raise AssertionError(f"Expected exact '.nomedia' file in SAF folder {saf_disk_dir}, got:\n{saf_ls}")
 
         try:
             tap_node(resource_id=f"{PKG}:id/settings_return", timeout=10)
@@ -595,7 +734,7 @@ def main() -> None:
         log(f"Waiting {POST_REBOOT_RECORD_SECONDS}s after reboot while Echo records in background (880 Hz tone)...")
         time.sleep(POST_REBOOT_RECORD_SECONDS)
 
-        # Open Echo to save the post-reboot clip
+        # Open Echo to save the post-reboot clip into the persisted SAF folder!
         log("Opening SaidItActivity after post-reboot recording window...")
         adb_shell(f"am start -n {ACTIVITY}")
         wait_for_node(resource_id=f"{PKG}:id/listen_button", text="Echo enabled", timeout=30)
@@ -605,8 +744,8 @@ def main() -> None:
         hist = find_node(root, resource_id=f"{PKG}:id/history_size")
         log(f"Post-reboot history_size immediately after opening UI: {hist.attrib.get('text') if hist is not None else 'N/A'!r}")
 
-        save_clip("restarted")
-        verify_long_press_recording_no_progress_dialog()
+        save_clip("restarted", expected_dir=saf_rel_dir)
+        verify_long_press_recording_no_progress_dialog(cleanup_dir=saf_disk_dir)
 
         # 7. Disable listening and capture Screenshot 4 (Echo disabled) matching fastlane/4.png
         log("Disabling Echo listening for screenshot 4.png...")
@@ -615,14 +754,15 @@ def main() -> None:
         time.sleep(1)
         screencap("4.png")
 
-        # 8. Pull recordings and verify non-silence
-        log("Listing saved files in /sdcard/Music/Echo...")
-        log(adb_shell("ls -la '/sdcard/Music/Echo'", check=False))
+        # 8. Pull both recordings (MediaStore + SAF) and verify non-silence
+        log(f"Listing saved files in {default_disk_dir} and {saf_disk_dir}...")
+        log(adb_shell(f"ls -la '{default_disk_dir}'", check=False))
+        log(adb_shell(f"ls -la '{saf_disk_dir}'", check=False))
 
         bio_wav = OUT_DIR / "Biology 101.wav"
         res_wav = OUT_DIR / "restarted.wav"
-        adb("pull", "/sdcard/Music/Echo/Biology 101.wav", str(bio_wav))
-        adb("pull", "/sdcard/Music/Echo/restarted.wav", str(res_wav))
+        adb("pull", f"{default_disk_dir}/Biology 101.wav", str(bio_wav))
+        adb("pull", f"{saf_disk_dir}/restarted.wav", str(res_wav))
 
         report = {
             "biology_101": analyze_wav(bio_wav, min_duration_sec=110.0, expected_freq_hz=440.0),
