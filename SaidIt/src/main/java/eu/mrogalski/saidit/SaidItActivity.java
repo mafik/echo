@@ -12,6 +12,7 @@ import android.os.Bundle;
 
 import androidx.annotation.NonNull;
 import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 
 public class SaidItActivity extends Activity {
 
@@ -28,45 +29,54 @@ public class SaidItActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
-        if(permissionDeniedDialog != null) {
+        if (permissionDeniedDialog != null) {
             permissionDeniedDialog.dismiss();
         }
-        requestPermissions();
+        checkOrRequestPermissions();
     }
 
-    @Override
-    protected void onRestart() {
-        super.onRestart();
-        if(permissionDeniedDialog != null) {
-            permissionDeniedDialog.dismiss();
+    private String[] getRequiredPermissions() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            return new String[]{
+                    Manifest.permission.RECORD_AUDIO,
+                    Manifest.permission.FOREGROUND_SERVICE,
+                    Manifest.permission.POST_NOTIFICATIONS
+            };
         }
-        requestPermissions();
+        return new String[]{
+                Manifest.permission.RECORD_AUDIO,
+                Manifest.permission.FOREGROUND_SERVICE
+        };
     }
 
-    private void requestPermissions() {
-        String[] permissions = {Manifest.permission.RECORD_AUDIO, Manifest.permission.FOREGROUND_SERVICE};
-        if(Build.VERSION.SDK_INT >= 33) {
-            permissions = new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.FOREGROUND_SERVICE, Manifest.permission.POST_NOTIFICATIONS};
+    private boolean hasAllRequiredPermissions() {
+        for (String permission : getRequiredPermissions()) {
+            if (ContextCompat.checkSelfPermission(this, permission) != PackageManager.PERMISSION_GRANTED) {
+                return false;
+            }
         }
-        ActivityCompat.requestPermissions(this, permissions, PERMISSION_REQUEST_CODE);
+        return true;
+    }
+
+    private void checkOrRequestPermissions() {
+        if (hasAllRequiredPermissions()) {
+            showFragment();
+        } else {
+            ActivityCompat.requestPermissions(this, getRequiredPermissions(), PERMISSION_REQUEST_CODE);
+        }
     }
 
     @Override
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == PERMISSION_REQUEST_CODE) {
-            // Check if all permissions are granted
-            boolean allPermissionsGranted = grantResults.length > 0;
-            for (int result : grantResults) {
-                if (result != PackageManager.PERMISSION_GRANTED) {
-                    allPermissionsGranted = false;
-                    break;
-                }
+            if (grantResults.length == 0) {
+                return;
             }
-            if (allPermissionsGranted) {
+            if (hasAllRequiredPermissions()) {
                 showFragment();
             } else {
-                if(permissionDeniedDialog == null || !permissionDeniedDialog.isShowing()) {
+                if (permissionDeniedDialog == null || !permissionDeniedDialog.isShowing()) {
                     showPermissionDeniedDialog();
                 }
             }
