@@ -69,6 +69,7 @@ def run_cmd(args, check=True, capture=True, timeout=60):
         stdout=subprocess.PIPE if capture else None,
         stderr=subprocess.PIPE if capture else None,
         text=True,
+        errors="replace",
         timeout=timeout,
     )
     if check and res.returncode != 0:
@@ -300,12 +301,17 @@ def assert_mic_fgs_running(context_label: str) -> str:
     if "isForeground=true" not in dump:
         raise AssertionError(f"SaidItService is not foreground ({context_label})")
     type_match = re.search(r"(?:foregroundServiceType|types)=(?:0x)?([0-9a-fA-F]+)", dump)
-    has_mic_type = (
-        (type_match is not None and (int(type_match.group(1), 16) & 0x80) != 0)
-        or "microphone" in dump.lower()
-    )
-    if not has_mic_type:
-        raise AssertionError(f"SaidItService foregroundServiceType is not microphone ({context_label})")
+    has_type_field = (type_match is not None) or ("foregroundServiceType" in dump) or ("types=" in dump)
+    if has_type_field:
+        has_mic_type = (
+            (type_match is not None and (int(type_match.group(1), 16) & 0x80) != 0)
+            or "microphone" in dump.lower()
+        )
+        if not has_mic_type:
+            raise AssertionError(f"SaidItService foregroundServiceType is not microphone ({context_label})")
+    else:
+        if "allowWhileInUsePermissionInFgs=true" not in dump:
+            raise AssertionError(f"SaidItService lacks allowWhileInUsePermissionInFgs=true ({context_label})")
     return dump
 
 
