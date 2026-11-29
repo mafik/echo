@@ -120,7 +120,7 @@
     <string name="quality_high">HIGH</string>
     <string name="quality_raw">RAW</string>
     <string name="used_ram_description">Echo and other apps use system memory to keep their data. Large system memory consumption may slow other apps.</string>
-    <string name="audio_quality_description">Opus compresses audio in memory to hold hours of history using slightly more CPU. RAW saves uncompressed WAV with minimal battery use.</string>
+    <string name="audio_quality_description">Opus can compress audio to store more history at the cost of lower quality &amp; higher battery use. RAW saves uncompressed WAV with minimal battery use.</string>
     <string name="option_start_on_boot">Recording after restart is currently:</string>
     <string name="autostart_off">Disabled</string>
     <string name="autostart_on">Enabled</string>

@@ -124,7 +124,7 @@
     <string name="quality_high">WYSOKA</string>
     <string name="quality_raw">BEZ STRAT</string>
     <string name="used_ram_description">Echo oraz inne aplikacje wykorzystują pomięć telefonu do zapisywania swoich danych. Duże wykorzystanie pamięci może spowolnić pozostałe aplikacje.</string>
-    <string name="audio_quality_description">Opus kompresuje dźwięk w pamięci, mieszcząc wiele godzin nagrań kosztem nieco większego zużycia procesora. BEZ STRAT zapisuje nieskompresowany WAV przy minimalnym zużyciu baterii.</string>
+    <string name="audio_quality_description">Opus kompresuje dźwięk, aby pomieścić dłuższą historię kosztem niższej jakości i większego zużycia baterii. BEZ STRAT zapisuje nieskompresowany WAV przy minimalnym zużyciu baterii.</string>
     <string name="option_start_on_boot">Nagrywanie po restarcie jest obecnie:</string>
     <string name="autostart_off">Wyłączone</string>
     <string name="autostart_on">Włączone</string>

@@ -174,13 +174,18 @@ public class SettingsActivity extends Activity {
         else if (preset == AudioPreset.OPUS_64K) qualityIndex = 2;
         else qualityIndex = 3;
         highlightButton(R.id.quality_low, R.id.quality_high, R.id.quality_raw, qualityIndex);
+        applyQualityButtonPadding();
+    }
 
+    private void applyQualityButtonPadding() {
         final float density = getResources().getDisplayMetrics().density;
-        int hPad = Math.round(6 * density);
-        int vPad = Math.round(8 * density);
-        findViewById(R.id.quality_low).setPadding(hPad, vPad, hPad, vPad);
-        findViewById(R.id.quality_high).setPadding(hPad, vPad, hPad, vPad);
-        findViewById(R.id.quality_raw).setPadding(hPad, vPad, hPad, vPad);
+        int shadowOffset = getResources().getDimensionPixelSize(R.dimen.shadow_offset);
+        int hPad = Math.round(12 * density);
+        int vPad = Math.round(9 * density);
+        int bottomPad = vPad + shadowOffset;
+        findViewById(R.id.quality_low).setPadding(hPad, vPad, hPad, bottomPad);
+        findViewById(R.id.quality_high).setPadding(hPad, vPad, hPad, bottomPad);
+        findViewById(R.id.quality_raw).setPadding(hPad, vPad, hPad, bottomPad);
     }
 
     private void highlightButton(int button1, int button2, int button3, int i) {
@@ -328,6 +333,7 @@ public class SettingsActivity extends Activity {
 
         setContentView(myFrameLayout);
         updateQualityButtons(getEffectiveMemoryBytes());
+        applyQualityButtonPadding();
         syncAutostartUI();
         syncStorageUI();
     }
