@@ -60,7 +60,7 @@ public class BootStartActivity extends Activity {
             protected void onReceiveResult(int resultCode, Bundle resultData) {
                 mainHandler.removeCallbacks(finishTimeout);
                 if (resultCode != Activity.RESULT_OK) {
-                    BroadcastReceiver.showBootResumeNotification(BootStartActivity.this);
+                    Log.w(TAG, "SaidItService startup from boot trampoline returned resultCode=" + resultCode);
                 }
                 finishSilently();
             }
@@ -73,7 +73,6 @@ public class BootStartActivity extends Activity {
         } catch (RuntimeException e) {
             Log.e(TAG, "Failed to start SaidItService from BootStartActivity", e);
             mainHandler.removeCallbacks(finishTimeout);
-            BroadcastReceiver.showBootResumeNotification(this);
             finishSilently();
         }
     }

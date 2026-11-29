@@ -4,7 +4,6 @@
     <!-- Notifications -->
 
     <string name="recording">Nagrywanie…</string>
-    <string name="recording_saved">Nagranie zapisane</string>
     <string name="cant_create_file">Nie mogłem otworzyć pliku: </string>
     <string name="error_during_writing_history_into">Błąd podczas zapisywania historii do: </string>
     <string name="error_during_recording_into">Błąd podczas nagrywania do: </string>
@@ -131,8 +130,6 @@
     <string name="autostart_description_off">Włącz jeśli chcesz, żeby Echo startowało automatycznie. Normalnie Android zabrania nagrywania dźwięku przy starcie, ale uprawnienie \"Wyświetlaj nad innymi aplikacjami\" pozwala to obejść. Po kliknięciu WŁĄCZONE wyświetli ci się okienko gdzie będziesz musiał(a) przyznać to uprawnienie.</string>
     <string name="autostart_description_on">Włącz jeśli chcesz, żeby Echo startowało automatycznie.</string>
     <string name="autostart_description_needs_overlay">Przyznaj brakujące uprawnienie jeśli chcesz, żeby Echo startowało automatycznie. Normalnie Android zabrania nagrywania dźwięku przy starcie, ale uprawnienie \"Wyświetlaj nad innymi aplikacjami\" pozwala to obejść. Po kliknięciu WŁĄCZONE wyświetli ci się okienko gdzie będziesz musiał(a) przyznać to uprawnienie.</string>
-    <string name="boot_resume_notification_title">Echo zatrzymane po restarcie</string>
-    <string name="boot_resume_notification_text">Dotknij, aby wznowić nasłuchiwanie</string>
     <string name="storage_folder_description">Nowe nagrania będą zapisywane w %1$s</string>
     <string name="open_folder">Otwórz folder</string>
     <string name="change_folder">Zmień folder</string>

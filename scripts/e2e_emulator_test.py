@@ -654,18 +654,25 @@ def main() -> None:
         adb_shell("rm -rf /sdcard/Music/Echo /sdcard/Recordings/Echo", check=False)
         adb("install", "-r", str(APK_PATH))
 
-        # Grant ONLY microphone + notifications (zero storage permissions!)
+        # Grant ONLY microphone (zero storage permissions, zero notification permissions!)
         # Leave SYSTEM_ALERT_WINDOW ungranted so we also test the Settings overlay flow.
         adb_shell(f"pm grant {PKG} android.permission.RECORD_AUDIO")
-        adb_shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS", check=False)
 
-        # Launch Echo for the first time — must enter main screen directly without storage permission prompt
+        pkg_dump = adb_shell(f"dumpsys package {PKG}", check=False)
+        if "android.permission.POST_NOTIFICATIONS" in pkg_dump:
+            raise AssertionError("Echo should no longer declare POST_NOTIFICATIONS!")
+
+        # Launch Echo for the first time — must enter main screen directly without notification or storage permission prompt
         # Default preset on fresh install is OPUS 64 kbps (HIGH) -> .ogg!
         log("Launching SaidItActivity...")
         adb_shell(f"am start -n {ACTIVITY}")
         wait_for_node(resource_id=f"{PKG}:id/listen_button", text="Echo enabled", timeout=30)
         time.sleep(3)
         assert_mic_fgs_running("initial launch")
+        notif_list = adb_shell("cmd notification list", check=False)
+        log(f"Active notifications after initial launch:\n{notif_list.strip()}")
+        if PKG in notif_list:
+            raise AssertionError(f"Expected zero visible notifications from {PKG} on Android 14, got:\n{notif_list}")
 
         # Start single continuous gRPC injectAudio stream (MODE_UNSPECIFIED, 48 kHz, 440 Hz)
         grpc_tone.start()
@@ -811,6 +818,16 @@ def main() -> None:
         except TimeoutError:
             adb_shell("input keyevent KEYCODE_BACK")
         wait_for_node(resource_id=f"{PKG}:id/listen_button", timeout=20)
+        time.sleep(1)
+
+        pre_reboot_logcat = adb_shell("logcat -d -s SaidItService:D", check=False)
+        fg_entries = [l for l in pre_reboot_logcat.splitlines() if "Entering foreground service (microphone)" in l]
+        log(f"Pre-reboot foreground entry count: {len(fg_entries)}")
+        if len(fg_entries) != 1:
+            raise AssertionError(f"Expected exactly 1 startForeground call before reboot, got {len(fg_entries)}:\n{fg_entries}")
+        notif_after_settings = adb_shell("cmd notification list", check=False)
+        if PKG in notif_after_settings:
+            raise AssertionError(f"Expected zero visible notifications from {PKG} after Settings/preset switch, got:\n{notif_after_settings}")
 
         # 5. Switch continuous tone to 880 Hz and gracefully reboot the emulator
         # AOSP UriGrantsManagerService persists urigrants.xml on a 10-second delayed Handler message
